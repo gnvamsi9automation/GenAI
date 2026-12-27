@@ -1,262 +1,125 @@
 (() => {
-  "use strict";
-  const $ = id => document.getElementById(id);
-  const STORAGE_KEY = "genai_chats_v2";
-  const legacyKey = "genai_chats_v1";
-  const root = document.documentElement;
-  const messagesEl = $("messages");
-  const input = $("promptInput");
-  let chats = loadChats();
-  let activeId = chats[0]?.id || null;
-  let busy = false;
-  let toastTimer;
-  let queuedAttachments = [];
-  let abortController = null;
-
-  function loadChats() {
-    try {
-      const saved = localStorage.getItem(STORAGE_KEY) || localStorage.getItem(legacyKey) || "[]";
-      const parsed = JSON.parse(saved);
-      return Array.isArray(parsed) ? parsed.filter(c => c && c.id && Array.isArray(c.messages)) : [];
-    } catch { return []; }
-  }
-  function persist() {
-    try { localStorage.setItem(STORAGE_KEY, JSON.stringify(chats, (key, value) => key === "imageData" ? undefined : value)); }
-    catch { showToast("Browser storage is full. Export and remove older chats."); }
-  }
-  function id() { return Date.now().toString(36) + Math.random().toString(36).slice(2, 8); }
-  function activeChat() { return chats.find(c => c.id === activeId) || null; }
-  function escapeHTML(value) {
-    return String(value).replace(/[&<>"']/g, ch => ({ "&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;", "'":"&#39;" })[ch]);
-  }
-  function safeMarkdown(source) {
-    let s = escapeHTML(source);
-    const codeBlocks = [];
-    s = s.replace(/```([\w-]*)\n?([\s\S]*?)```/g, (_, lang, code) => {
-      const token = "%%CODEBLOCK" + codeBlocks.length + "%%";
-      codeBlocks.push('<pre class="code-block"><div class="code-head"><span>' + escapeHTML(lang || "CODE") + '</span><button type="button" class="copy-code">Copy code</button></div><code>' + code.replace(/\n$/, "") + '</code></pre>');
-      return token;
-    });
-    s = s.replace(/`([^`\n]+)`/g, '<code class="inline-code">$1</code>');
-    s = s.replace(/^### (.+)$/gm, "<h3>$1</h3>").replace(/^## (.+)$/gm, "<h2>$1</h2>").replace(/^# (.+)$/gm, "<h1>$1</h1>");
-    s = s.replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>").replace(/\*(.+?)\*/g, "<em>$1</em>");
-    s = s.replace(/^&gt; (.+)$/gm, '<blockquote>$1</blockquote>');
-    s = s.replace(/(?:^\n)?((?:[-*] .+(?:\n|$))+)/gm, block => "<ul>" + block.trim().split("\n").map(line => "<li>" + line.replace(/^[-*] /, "") + "</li>").join("") + "</ul>");
-    s = s.replace(/(?:^\n)?((?:\d+\. .+(?:\n|$))+)/gm, block => "<ol>" + block.trim().split("\n").map(line => "<li>" + line.replace(/^\d+\. /, "") + "</li>").join("") + "</ol>");
-    const blocks = s.split(/\n{2,}/).map(block => {
-      if (!block) return "";
-      if (/^%%CODEBLOCK\d+%%$/.test(block)) return block;
-      if (/^<(h[1-3]|ul|ol|blockquote|pre)/.test(block)) return block;
-      return "<p>" + block.replace(/\n/g, "<br>") + "</p>";
-    }).join("");
-    return blocks.replace(/%%CODEBLOCK(\d+)%%/g, (_, n) => codeBlocks[Number(n)]);
-  }
-  function showToast(message) {
-    const el = $("toast"); el.textContent = message; el.classList.add("show");
-    clearTimeout(toastTimer); toastTimer = setTimeout(() => el.classList.remove("show"), 2600);
-  }
-  function timeLabel(value) {
-    try { return new Date(value || Date.now()).toLocaleTimeString([], {hour:"2-digit", minute:"2-digit"}); }
-    catch { return ""; }
-  }
-  function renderMessage(message, index) {
-    const user = message.role === "user";
-    const row = document.createElement("article");
-    row.className = "message-row " + (user ? "user-row" : "assistant-row");
-    const avatar = document.createElement("div");
-    avatar.className = "message-avatar " + (user ? "user-avatar" : "ai-avatar");
-    avatar.textContent = user ? "Y" : "✳";
-    const body = document.createElement("div");
-    body.className = "message-body";
-    const meta = document.createElement("div");
-    meta.className = "message-meta";
-    meta.innerHTML = "<b>" + (user ? "You" : "GenAI") + "</b><span>" + timeLabel(message.createdAt) + "</span>";
-    const bubble = document.createElement("div");
-    bubble.className = "message-content " + (user ? "user-bubble" : "assistant-bubble");
-    bubble.innerHTML = safeMarkdown(message.content || "");
-    body.append(meta, bubble);
-    if (message.files?.length) { const files=document.createElement("div"); files.className="message-files"; message.files.forEach(name=>{const tag=document.createElement("span");tag.className="message-file";tag.textContent="▤ "+name;files.appendChild(tag)});body.appendChild(files); }
-    const actions = document.createElement("div");
-    actions.className = "message-actions";
-    actions.innerHTML = '<button type="button" data-copy-message="' + index + '" title="Copy message">▢ <span>Copy</span></button>';
-    if (!user) actions.innerHTML += '<button type="button" data-regenerate="' + index + '" title="Regenerate response">↻ <span>Regenerate</span></button>';
-    if (user) actions.innerHTML += '<button type="button" data-edit-message="' + index + '" title="Edit and resend">✎ <span>Edit</span></button>';
-    body.appendChild(actions);
-    row.append(avatar, body);
-    return row;
-  }
-  function render() {
-    const chat = activeChat();
-    $("welcome").classList.toggle("hidden", !!(chat && chat.messages.length));
-    messagesEl.replaceChildren();
-    if (chat) chat.messages.forEach((message, index) => messagesEl.appendChild(renderMessage(message, index)));
-    $("currentTitle").textContent = chat?.title || "New conversation";
-    renderChatList();
-    $("modelPill").textContent = localStorage.getItem("genai_model") || "Ollama · connected through Worker";
-    requestAnimationFrame(() => $("conversation").scrollTo({top:$("conversation").scrollHeight, behavior:"smooth"}));
-  }
-  function renderChatList() {
-    const list = $("chatList");
-    const query = $("chatSearch").value.trim().toLowerCase();
-    list.replaceChildren();
-    const filtered = [...chats].reverse().filter(chat => !query || (chat.title || "").toLowerCase().includes(query) || chat.messages.some(m => (m.content || "").toLowerCase().includes(query)));
-    if (!filtered.length) {
-      const empty = document.createElement("div"); empty.className = "empty-history";
-      empty.textContent = query ? "No matching conversations" : "Your conversations will appear here.";
-      list.appendChild(empty); return;
-    }
-    filtered.forEach(chat => {
-      const item = document.createElement("div");
-      item.className = "chat-item" + (chat.id === activeId ? " active" : "");
-      const open = document.createElement("button"); open.className = "chat-open"; open.type = "button";
-      open.innerHTML = '<span class="chat-glyph">◌</span><span class="chat-title">' + escapeHTML(chat.title || "New conversation") + '</span>';
-      open.addEventListener("click", () => { activeId = chat.id; render(); $("sidebar").classList.remove("open"); });
-      const more = document.createElement("button"); more.className = "chat-more"; more.type = "button"; more.title = "Conversation options"; more.textContent = "···";
-      more.addEventListener("click", e => { e.stopPropagation(); const choice = prompt("Type rename or delete for this conversation:", "rename"); if (choice === null) return; if (choice.toLowerCase() === "delete") { if (confirm("Delete this conversation?")) { chats = chats.filter(c => c.id !== chat.id); if (activeId === chat.id) activeId = chats[0]?.id || null; persist(); render(); } } else if (choice.toLowerCase() === "rename") { const name = prompt("Enter a new conversation name:", chat.title || ""); if (name?.trim()) { chat.title = name.trim().slice(0, 80); persist(); render(); } } });
-      item.append(open, more); list.appendChild(item);
-    });
-  }
-  function createChat() {
-    const chat = {id:id(), title:"New conversation", messages:[], createdAt:Date.now()};
-    chats.push(chat); activeId = chat.id; persist(); render(); input.focus();
-  }
-  function settings() {
-    return {url:sessionStorage.getItem("genai_worker_url") || "", password:sessionStorage.getItem("genai_app_password") || ""};
-  }
-  async function callWorker(path, body, signal) {
-    const cfg = settings();
-    if (!cfg.url || !cfg.password) throw new Error("Open Settings & connection and enter your Worker URL and workspace password.");
-    const response = await fetch(cfg.url.replace(/\/$/, "") + path, {
-      method: body ? "POST" : "GET",
-      headers: {"Content-Type":"application/json", "X-App-Password":cfg.password},
-      body: body ? JSON.stringify(body) : undefined, signal
-    });
-    const data = await response.json().catch(() => ({error:"The server returned an invalid response."}));
-    if (!response.ok) throw new Error(data.error || data.message || ("Request failed (" + response.status + ")"));
-    return data;
-  }
-  async function sendMessage(text, regenerate, attachments = []) {
-    if (busy || !text.trim()) return;
-    if (!activeChat()) createChat();
-    const chat = activeChat();
-    if (regenerate) {
-      if (chat.messages.at(-1)?.role === "assistant") chat.messages.pop();
-    } else {
-      chat.messages.push({role:"user", content:text.trim(), files:attachments.map(a=>a.name), imageData:attachments.filter(a=>a.dataUrl).map(a=>a.dataUrl), createdAt:Date.now()});
-      if (chat.title === "New conversation") chat.title = text.trim().replace(/\s+/g, " ").slice(0, 42);
-    }
-    persist(); render(); busy = true; $("sendBtn").disabled = false; $("sendBtn").innerHTML = "<span>■</span>"; $("sendBtn").title = "Stop generating";
-    const pending = document.createElement("div"); pending.className = "thinking-row";
-    pending.innerHTML = '<div class="thinking-mark">✳</div><div><b>GenAI is thinking</b><div class="thinking-dots"><i></i><i></i><i></i></div></div>';
-    messagesEl.appendChild(pending); $("conversation").scrollTop = $("conversation").scrollHeight;
-    try {
-      abortController = new AbortController();
-      const result = await callWorker("/api/chat", {messages:chat.messages.map(m => m.role==="user" && m.imageData?.length ? {role:m.role,content:[{type:"text",text:m.content},...m.imageData.map(url=>({type:"image_url",image_url:{url}}))]} : ({role:m.role,content:m.content})),temperature:0.7},abortController.signal);
-      const answer = result.choices?.[0]?.message?.content;
-      if (typeof answer !== "string" || !answer.trim()) throw new Error("The model returned an empty response.");
-      chat.messages.push({role:"assistant", content:answer, createdAt:Date.now()});
-    } catch (error) {
-      if (error.name === "AbortError") chat.messages.push({role:"assistant",content:"_Generation stopped._",createdAt:Date.now()});
-      else chat.messages.push({role:"assistant",content:"**I could not reach your AI server.**\n\n"+error.message+"\n\nCheck that your Colab runtime, Ollama, FastAPI gateway and Cloudflare tunnel are running.",createdAt:Date.now()});
-    } finally {
-      abortController=null; persist(); busy = false; $("sendBtn").disabled = false; $("sendBtn").innerHTML = "<span>↑</span>"; $("sendBtn").title = "Send message"; render(); input.focus();
-    }
-  }
-  function download(name, content, type) {
-    const blob = new Blob([content], {type:type || "text/markdown"});
-    const url = URL.createObjectURL(blob); const a = document.createElement("a");
-    a.href = url; a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(url), 1000);
-  }
-  function exportChat(chat) {
-    if (!chat) return showToast("There is no conversation to export.");
-    const content = "# " + (chat.title || "GenAI conversation") + "\n\n" + chat.messages.map(m => "**" + (m.role === "user" ? "You" : "GenAI") + "**\n\n" + m.content).join("\n\n---\n\n");
-    download((chat.title || "genai-chat").replace(/[^a-z0-9-_]/gi, "-") + ".md", content);
-    showToast("Conversation exported.");
-  }
-
-
-  function renderAttachmentTray() {
-    const tray=$("attachmentTray"); if(!tray)return;
-    tray.replaceChildren();tray.classList.toggle("hidden",!queuedAttachments.length);
-    queuedAttachments.forEach((f,i)=>{const chip=document.createElement("span");chip.className="attachment-chip";chip.textContent=(f.dataUrl?"▧ ":"▤ ")+f.name;const x=document.createElement("button");x.type="button";x.textContent="×";x.onclick=()=>{queuedAttachments.splice(i,1);renderAttachmentTray()};chip.appendChild(x);tray.appendChild(chip)});
-  }
-  async function extractFile(file) {
-    const ext=file.name.split(".").pop().toLowerCase();
-    if(file.size>12*1024*1024)throw new Error(file.name+" exceeds 12 MB.");
-    if(file.type.startsWith("image/")||["png","jpg","jpeg","webp"].includes(ext)){if(file.size>5*1024*1024)throw new Error("Images must be 5 MB or smaller.");return{name:file.name,size:file.size,dataUrl:await new Promise((ok,no)=>{const r=new FileReader();r.onload=()=>ok(r.result);r.onerror=no;r.readAsDataURL(file)})}}
-    if(ext==="pdf"){if(!window.pdfjsLib)throw new Error("PDF reader is loading; refresh and retry.");pdfjsLib.GlobalWorkerOptions.workerSrc="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js";const pdf=await pdfjsLib.getDocument({data:await file.arrayBuffer()}).promise;let out="";for(let p=1;p<=Math.min(pdf.numPages,40);p++){const page=await pdf.getPage(p);const c=await page.getTextContent();out+="\n"+c.items.map(x=>x.str).join(" ")}return{name:file.name,size:file.size,extracted:out.slice(0,60000)}}
-    if(ext==="docx"){if(!window.mammoth)throw new Error("Word reader is loading.");const r=await mammoth.extractRawText({arrayBuffer:await file.arrayBuffer()});return{name:file.name,size:file.size,extracted:r.value.slice(0,60000)}}
-    if(["xlsx","xls"].includes(ext)){if(!window.XLSX)throw new Error("Excel reader is loading.");const wb=XLSX.read(await file.arrayBuffer(),{type:"array"});let out="";wb.SheetNames.slice(0,8).forEach(n=>out+="\n## "+n+"\n"+XLSX.utils.sheet_to_csv(wb.Sheets[n]).slice(0,20000));return{name:file.name,size:file.size,extracted:out.slice(0,60000)}}
-    if(ext==="pptx"){if(!window.JSZip)throw new Error("PowerPoint reader is loading.");const zip=await JSZip.loadAsync(await file.arrayBuffer());const slides=Object.keys(zip.files).filter(n=>/^ppt\/slides\/slide\d+\.xml$/.test(n)).sort();let out="";for(const n of slides.slice(0,30)){const xml=await zip.files[n].async("text");out+="\n"+xml.replace(/<a:br\/>/g,"\n").replace(/<\/a:p>/g,"\n").replace(/<[^>]+>/g," ").replace(/&amp;/g,"&").replace(/&lt;/g,"<").replace(/&gt;/g,">");}return{name:file.name,size:file.size,extracted:out.slice(0,60000)}}
-    if(["txt","md","csv","json","xml","html","css","js","py","sql","log"].includes(ext)||file.type.startsWith("text/"))return{name:file.name,size:file.size,extracted:(await file.text()).slice(0,60000)};
-    throw new Error("Unsupported file type: "+file.name);
-  }
-  $("attachBtn").addEventListener("click",()=>$("fileInput").click());
-  $("fileInput").addEventListener("change",async e=>{for(const f of [...e.target.files]){try{queuedAttachments.push(await extractFile(f));showToast("Added "+f.name)}catch(err){showToast(err.message)}}e.target.value="";renderAttachmentTray();input.focus()});
-  const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
-  $("voiceBtn").addEventListener("click",()=>{if(!SR){showToast("Voice input needs Chrome or Edge.");return}const rec=new SR();rec.lang=navigator.language||"en-IN";rec.interimResults=true;rec.onresult=e=>{let t="";for(let i=e.resultIndex;i<e.results.length;i++)t+=e.results[i][0].transcript;input.value=t;input.dispatchEvent(new Event("input"))};rec.onerror=e=>showToast("Voice input: "+e.error);rec.onend=()=>{$("voiceBtn").classList.remove("recording");$("voiceBtn").textContent="♩ Voice"};$("voiceBtn").classList.add("recording");$("voiceBtn").textContent="● Listening…";rec.start()});
-  $("chatForm").addEventListener("dragover",e=>{e.preventDefault();$("chatForm").classList.add("drag-active")});
-  $("chatForm").addEventListener("dragleave",()=>$("chatForm").classList.remove("drag-active"));
-  $("chatForm").addEventListener("drop",async e=>{e.preventDefault();$("chatForm").classList.remove("drag-active");for(const f of [...e.dataTransfer.files]){try{queuedAttachments.push(await extractFile(f))}catch(err){showToast(err.message)}}renderAttachmentTray()});
-
-  $("chatForm").addEventListener("submit", e => { e.preventDefault(); if(busy){abortController?.abort();return;} const text=input.value.trim();if(!text&&!queuedAttachments.length)return;const files=queuedAttachments;queuedAttachments=[];renderAttachmentTray();const context=files.filter(f=>f.extracted).map(f=>"\n\n[Attached file: "+f.name+"]\n"+f.extracted).join("");const images=files.filter(f=>f.dataUrl);const message=(text||"Please analyse the attached file(s).")+context+(images.length?"\n\n[Image attachment(s): "+images.map(f=>f.name).join(", ")+"]":"");input.value="";input.style.height="auto";sendMessage(message,false,files); });
-  input.addEventListener("keydown", e => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); $("chatForm").requestSubmit(); } });
-  input.addEventListener("input", () => { input.style.height = "auto"; input.style.height = Math.min(input.scrollHeight, 190) + "px"; });
-  $("newChatBtn").addEventListener("click", createChat);
-  document.querySelectorAll("[data-prompt]").forEach(button => button.addEventListener("click", () => { input.value = button.dataset.prompt; input.focus(); input.style.height = "auto"; input.style.height = input.scrollHeight + "px"; }));
-  $("chatSearch").addEventListener("input", renderChatList);
-  messagesEl.addEventListener("click", e => {
-    const copy = e.target.closest("[data-copy-message]");
-    if (copy) { const message = activeChat()?.messages[Number(copy.dataset.copyMessage)]; if (message) navigator.clipboard.writeText(message.content).then(() => showToast("Message copied."), () => showToast("Clipboard access was blocked.")); }
-    const regenerate = e.target.closest("[data-regenerate]");
-    if (regenerate && activeChat()) { const lastUser = [...activeChat().messages].reverse().find(m => m.role === "user"); if (lastUser) sendMessage(lastUser.content, true); }
-    const edit = e.target.closest("[data-edit-message]");
-    if (edit && activeChat()) { const index = Number(edit.dataset.editMessage); const message = activeChat().messages[index]; if (message?.role === "user") { input.value = message.content; input.focus(); activeChat().messages = activeChat().messages.slice(0, index); persist(); render(); } }
-    const codeCopy = e.target.closest(".copy-code");
-    if (codeCopy) { const code = codeCopy.closest("pre").querySelector("code").textContent; navigator.clipboard.writeText(code).then(() => showToast("Code copied.")); }
-  });
-  $("settingsBtn").addEventListener("click", () => {
-    $("workerUrl").value = sessionStorage.getItem("genai_worker_url") || "";
-    $("appPassword").value = sessionStorage.getItem("genai_app_password") || "";
-    $("settingsModal").classList.remove("hidden");
-  });
-  $("closeSettings").addEventListener("click", () => $("settingsModal").classList.add("hidden"));
-  $("settingsModal").addEventListener("click", e => { if (e.target === $("settingsModal")) $("settingsModal").classList.add("hidden"); });
-  $("saveSettings").addEventListener("click", () => {
-    const url = $("workerUrl").value.trim();
-    if (!/^https:\/\//i.test(url)) { $("connectionStatus").textContent = "Please enter a valid HTTPS Worker URL."; $("connectionStatus").className = "connection-status error"; return; }
-    sessionStorage.setItem("genai_worker_url", url); sessionStorage.setItem("genai_app_password", $("appPassword").value);
-    $("connectionStatus").textContent = "Settings saved in this browser session."; $("connectionStatus").className = "connection-status success"; showToast("Connection settings saved.");
-  });
-  $("testConnection").addEventListener("click", async () => {
-    const status = $("connectionStatus"); status.textContent = "Testing your Worker…"; status.className = "connection-status";
-    try {
-      const url = $("workerUrl").value.trim(); const password = $("appPassword").value;
-      if (!url || !password) throw new Error("Enter both the Worker URL and workspace password.");
-      const response = await fetch(url.replace(/\/$/, "") + "/api/models", {headers:{"X-App-Password":password}});
-      const data = await response.json().catch(() => ({}));
-      if (!response.ok) throw new Error(data.error || "Connection failed (" + response.status + ")");
-      status.textContent = "Connected successfully. Your model endpoint is responding."; status.className = "connection-status success";
-      $("modelPill").textContent = "Ollama · connected";
-    } catch (error) { status.textContent = error.message; status.className = "connection-status error"; }
-  });
-  $("themeBtn").addEventListener("click", () => {
-    root.classList.toggle("light"); localStorage.setItem("genai_theme", root.classList.contains("light") ? "light" : "dark");
-    showToast(root.classList.contains("light") ? "Light appearance enabled." : "Dark appearance enabled.");
-  });
-  if (localStorage.getItem("genai_theme") === "light") root.classList.add("light");
-  $("menuBtn").addEventListener("click", () => $("sidebar").classList.add("open"));
-  $("sidebarClose").addEventListener("click", () => $("sidebar").classList.remove("open"));
-  $("clearBtn").addEventListener("click", () => { const chat = activeChat(); if (chat && confirm("Clear all messages in this conversation?")) { chat.messages = []; chat.title = "New conversation"; persist(); render(); } });
-  $("exportBtn").addEventListener("click", () => exportChat(activeChat()));
-  $("exportAllBtn").addEventListener("click", () => { if (!chats.length) return showToast("No conversations to export."); download("genai-all-conversations.json", JSON.stringify(chats, null, 2), "application/json"); showToast("All conversations exported."); });
-  document.addEventListener("keydown", e => {
-    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") { e.preventDefault(); createChat(); }
-    if ((e.ctrlKey || e.metaKey) && e.shiftKey && e.key.toLowerCase() === "o") { e.preventDefault(); createChat(); }
-    if (e.key === "/" && !["INPUT","TEXTAREA"].includes(document.activeElement.tagName)) { e.preventDefault(); $("chatSearch").focus(); }
-    if (e.key === "Escape") { $("settingsModal").classList.add("hidden"); $("sidebar").classList.remove("open"); }
-  });
-  if (!chats.length) { const migrated = loadChats(); if (migrated.length) chats = migrated; }
-  if (!activeChat()) { if (chats.length) activeId = chats[0].id; else { const c = {id:id(), title:"New conversation", messages:[], createdAt:Date.now()}; chats.push(c); activeId = c.id; persist(); } }
-  render();
+"use strict";
+const $=id=>document.getElementById(id);
+const STORE="genai_chats_v3",OLD="genai_chats_v2";
+const root=document.documentElement,input=$("promptInput"),messages=$("messages");
+let chats=readChats(),activeId=chats[0]?.id||null,busy=false,aborter=null,queued=[],toastTimer;
+const cfg=()=>({url:sessionStorage.getItem("genai_worker_url")||"",password:sessionStorage.getItem("genai_app_password")||""});
+function readChats(){try{const a=JSON.parse(localStorage.getItem(STORE)||localStorage.getItem(OLD)||"[]");return Array.isArray(a)?a.filter(x=>x&&x.id&&Array.isArray(x.messages)):[]}catch{return[]}}
+function persist(){try{localStorage.setItem(STORE,JSON.stringify(chats,(k,v)=>k==="imageData"?undefined:v))}catch{toast("Storage is full. Export old conversations and remove them to free space.")}}
+function uid(){return Date.now().toString(36)+Math.random().toString(36).slice(2,8)}
+function current(){return chats.find(x=>x.id===activeId)||null}
+function esc(s){return String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]))}
+function toast(s){const e=$("toast");e.textContent=s;e.classList.add("show");clearTimeout(toastTimer);toastTimer=setTimeout(()=>e.classList.remove("show"),3200)}
+function markdown(src){
+ let s=esc(src),codes=[];
+ s=s.replace(/```([\w-]*)\n?([\s\S]*?)```/g,(_,lang,code)=>{const n=codes.length;codes.push('<pre class="code-block"><div class="code-head"><span>'+esc(lang||"CODE")+'</span><button type="button" class="copy-code">Copy code</button></div><code>'+code.replace(/\n$/,"")+'</code></pre>');return"%%CB"+n+"%%"});
+ s=s.replace(/`([^`\n]+)`/g,'<code class="inline-code">$1</code>');
+ s=s.replace(/^### (.+)$/gm,"<h3>$1</h3>").replace(/^## (.+)$/gm,"<h2>$1</h2>").replace(/^# (.+)$/gm,"<h1>$1</h1>");
+ s=s.replace(/\*\*(.+?)\*\*/g,"<strong>$1</strong>").replace(/\*(.+?)\*/g,"<em>$1</em>");
+ s=s.replace(/^&gt; (.+)$/gm,"<blockquote>$1</blockquote>");
+ s=s.replace(/(?:^|\n)((?:[-*] .+(?:\n|$))+)/g,(_,b)=>"<ul>"+b.trim().split("\n").map(x=>"<li>"+x.replace(/^[-*] /,"")+"</li>").join("")+"</ul>");
+ s=s.replace(/(?:^|\n)((?:\d+\. .+(?:\n|$))+)/g,(_,b)=>"<ol>"+b.trim().split("\n").map(x=>"<li>"+x.replace(/^\d+\. /,"")+"</li>").join("")+"</ol>");
+ return s.split(/\n{2,}/).map(b=>{if(!b)return"";if(/^%%CB\d+%%$/.test(b)||/^<(h[1-3]|ul|ol|blockquote|pre)/.test(b))return b;return"<p>"+b.replace(/\n/g,"<br>")+"</p>"}).join("").replace(/%%CB(\d+)%%/g,(_,n)=>codes[+n]);
+}
+function renderMessage(m,i){
+ const user=m.role==="user",row=document.createElement("article");row.className="message-row "+(user?"user-row":"assistant-row");
+ const av=document.createElement("div");av.className="message-avatar "+(user?"user-avatar":"ai-avatar");av.textContent=user?"Y":"✳";
+ const body=document.createElement("div");body.className="message-body";
+ const meta=document.createElement("div");meta.className="message-meta";const name=document.createElement("b");name.textContent=user?"You":"GenAI";const time=document.createElement("span");time.textContent=new Date(m.createdAt||Date.now()).toLocaleTimeString([],{hour:"2-digit",minute:"2-digit"});meta.append(name,time);
+ const bubble=document.createElement("div");bubble.className="message-content "+(user?"user-bubble":"assistant-bubble");bubble.innerHTML=markdown(m.content||"");
+ body.append(meta,bubble);
+ if(m.files?.length){const f=document.createElement("div");f.className="message-files";m.files.forEach(n=>{const x=document.createElement("span");x.className="message-file";x.textContent="▤ "+n;f.append(x)});body.append(f)}
+ const actions=document.createElement("div");actions.className="message-actions";
+ actions.innerHTML='<button type="button" data-copy="'+i+'">▢ Copy</button>'+(user?'<button type="button" data-edit="'+i+'">✎ Edit</button>':'<button type="button" data-regenerate="'+i+'">↻ Regenerate</button>');
+ body.append(actions);row.append(av,body);return row;
+}
+function renderChats(){
+ const list=$("chatList"),q=$("chatSearch").value.trim().toLowerCase();list.replaceChildren();
+ const rows=[...chats].reverse().filter(c=>!q||(c.title||"").toLowerCase().includes(q)||c.messages.some(m=>(m.content||"").toLowerCase().includes(q)));
+ if(!rows.length){const e=document.createElement("div");e.className="empty-history";e.textContent=q?"No matching conversations":"Your conversations will appear here.";list.append(e);return}
+ rows.forEach(c=>{
+  const item=document.createElement("div");item.className="chat-item"+(c.id===activeId?" active":"");
+  const open=document.createElement("button");open.type="button";open.className="chat-open";open.innerHTML='<span class="chat-glyph">◌</span><span class="chat-title">'+esc(c.title||"New conversation")+"</span>";
+  open.onclick=()=>{activeId=c.id;render();$("sidebar").classList.remove("open")};
+  const rename=document.createElement("button");rename.type="button";rename.className="chat-more";rename.title="Rename conversation";rename.textContent="✎";
+  rename.onclick=e=>{e.stopPropagation();const n=prompt("Rename conversation",c.title||"");if(n&&n.trim()){c.title=n.trim().slice(0,80);persist();renderChats();$("currentTitle").textContent=current()?.title||"New conversation"}};
+  const del=document.createElement("button");del.type="button";del.className="chat-delete";del.title="Delete conversation";del.setAttribute("aria-label","Delete "+(c.title||"conversation"));del.textContent="×";
+  del.onclick=e=>{e.stopPropagation();if(!confirm('Permanently delete "'+(c.title||"this conversation")+'"?'))return;chats=chats.filter(x=>x.id!==c.id);if(activeId===c.id)activeId=chats[0]?.id||null;persist();render();toast("Conversation deleted.")};
+  item.append(open,rename,del);list.append(item);
+ });
+}
+function render(){
+ const c=current();$("welcome").classList.toggle("hidden",!!(c&&c.messages.length));messages.replaceChildren();
+ if(c)c.messages.forEach((m,i)=>messages.append(renderMessage(m,i)));
+ $("currentTitle").textContent=c?.title||"New conversation";renderChats();
+ requestAnimationFrame(()=>$("conversation").scrollTo({top:$("conversation").scrollHeight,behavior:"smooth"}));
+}
+function newChat(){const c={id:uid(),title:"New conversation",messages:[],createdAt:Date.now()};chats.push(c);activeId=c.id;persist();render();input.focus()}
+async function worker(path,body,signal){
+ const c=cfg();if(!c.url||!c.password)throw Error("Open Settings & connection and save your Worker URL and workspace password.");
+ const res=await fetch(c.url.replace(/\/$/,"")+path,{method:body?"POST":"GET",headers:{"Content-Type":"application/json","X-App-Password":c.password},body:body?JSON.stringify(body):undefined,signal});
+ const data=await res.json().catch(()=>({error:"The server returned an invalid response."}));if(!res.ok)throw Error(data.error||data.message||"Request failed ("+res.status+")");return data;
+}
+async function send(text,files=[],regenerate=false){
+ if(busy)return;if(!current())newChat();const c=current();
+ if(regenerate){if(c.messages.at(-1)?.role==="assistant")c.messages.pop()}
+ else{c.messages.push({role:"user",content:text,files:files.map(f=>f.name),imageData:files.filter(f=>f.dataUrl).map(f=>f.dataUrl),createdAt:Date.now()});if(c.title==="New conversation")c.title=(text||files[0]?.name||"New conversation").replace(/\s+/g," ").slice(0,48)}
+ persist();render();busy=true;const btn=$("sendBtn");btn.innerHTML="<span>■</span>";btn.title="Stop generation";btn.disabled=false;
+ const pending=document.createElement("div");pending.className="thinking-row";pending.innerHTML='<div class="thinking-mark">✳</div><div><b>GenAI is thinking</b><div class="thinking-dots"><i></i><i></i><i></i></div></div>';messages.append(pending);
+ try{
+  aborter=new AbortController();
+  const history=c.messages.map(m=>m.role==="user"&&m.imageData?.length?{role:"user",content:[{type:"text",text:m.content},...m.imageData.map(url=>({type:"image_url",image_url:{url}}))]}:{role:m.role,content:m.content});
+  const result=await worker("/api/chat",{messages:history,temperature:0.7},aborter.signal);
+  const answer=result.choices?.[0]?.message?.content;
+  if(typeof answer!=="string"||!answer.trim())throw Error("The model returned an empty response.");
+  c.messages.push({role:"assistant",content:answer,createdAt:Date.now()});
+ }catch(e){c.messages.push({role:"assistant",content:e.name==="AbortError"?"_Generation stopped._":"**AI request failed**\n\n"+e.message,createdAt:Date.now()})}
+ finally{aborter=null;busy=false;persist();btn.innerHTML="<span>↑</span>";btn.title="Send message";render();input.focus()}
+}
+function attachmentTray(){const tray=$("attachmentTray");tray.replaceChildren();tray.classList.toggle("hidden",!queued.length);queued.forEach((f,i)=>{const chip=document.createElement("span");chip.className="attachment-chip";chip.textContent=(f.dataUrl?"▧ ":"▤ ")+f.name;const x=document.createElement("button");x.type="button";x.textContent="×";x.title="Remove file";x.onclick=()=>{queued.splice(i,1);attachmentTray()};chip.append(x);tray.append(chip)})}
+async function extract(file){
+ const ext=file.name.split(".").pop().toLowerCase();if(file.size>15*1024*1024)throw Error(file.name+" exceeds the 15 MB limit.");
+ if(file.type.startsWith("image/")||["png","jpg","jpeg","webp"].includes(ext)){if(file.size>5*1024*1024)throw Error("Images must be 5 MB or smaller.");return{name:file.name,size:file.size,dataUrl:await new Promise((ok,no)=>{const r=new FileReader();r.onload=()=>ok(r.result);r.onerror=()=>no(Error("Could not read image."));r.readAsDataURL(file)})}}
+ if(ext==="pdf"){if(!window.pdfjsLib)throw Error("PDF parser failed to load. Check internet/CDN access and refresh.");pdfjsLib.GlobalWorkerOptions.workerSrc="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js";const pdf=await pdfjsLib.getDocument({data:await file.arrayBuffer()}).promise;let t="";for(let p=1;p<=Math.min(pdf.numPages,50);p++){const page=await pdf.getPage(p),c=await page.getTextContent();t+="\n"+c.items.map(x=>x.str).join(" ")}if(!t.trim())throw Error("No selectable text found. This may be a scanned PDF; OCR is not enabled yet.");return{name:file.name,size:file.size,extracted:t.slice(0,90000)}}
+ if(ext==="docx"){if(!window.mammoth)throw Error("Word parser failed to load. Refresh and retry.");const r=await mammoth.extractRawText({arrayBuffer:await file.arrayBuffer()});return{name:file.name,size:file.size,extracted:r.value.slice(0,90000)}}
+ if(["xlsx","xls"].includes(ext)){if(!window.XLSX)throw Error("Excel parser failed to load. Refresh and retry.");const wb=XLSX.read(await file.arrayBuffer(),{type:"array"});let t="";wb.SheetNames.slice(0,10).forEach(n=>t+="\n## "+n+"\n"+XLSX.utils.sheet_to_csv(wb.Sheets[n]).slice(0,30000));return{name:file.name,size:file.size,extracted:t.slice(0,90000)}}
+ if(ext==="pptx"){if(!window.JSZip)throw Error("PowerPoint parser failed to load. Refresh and retry.");const z=await JSZip.loadAsync(await file.arrayBuffer());const names=Object.keys(z.files).filter(n=>/^ppt\/slides\/slide\d+\.xml$/.test(n)).sort((a,b)=>Number(a.match(/slide(\d+)/)[1])-Number(b.match(/slide(\d+)/)[1]));let t="";for(const n of names.slice(0,40)){const x=await z.files[n].async("text");t+="\n"+x.replace(/<a:br\/>/g,"\n").replace(/<\/a:p>/g,"\n").replace(/<[^>]+>/g," ").replace(/&amp;/g,"&").replace(/&lt;/g,"<").replace(/&gt;/g,">")}return{name:file.name,size:file.size,extracted:t.slice(0,90000)}}
+ if(["txt","md","csv","json","xml","html","css","js","py","sql","log","yaml","yml"].includes(ext)||file.type.startsWith("text/"))return{name:file.name,size:file.size,extracted:(await file.text()).slice(0,90000)};
+ throw Error("Unsupported file type: "+file.name);
+}
+async function addFiles(list){for(const f of [...list]){try{const parsed=await extract(f);queued.push(parsed);toast("File ready: "+f.name)}catch(e){toast("Upload failed: "+e.message)}}attachmentTray()}
+function download(name,data,type){const a=document.createElement("a"),url=URL.createObjectURL(new Blob([data],{type}));a.href=url;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)}
+function exportChat(c){if(!c)return toast("No conversation selected.");const text="# "+c.title+"\n\n"+c.messages.map(m=>"## "+(m.role==="user"?"You":"GenAI")+"\n\n"+m.content).join("\n\n---\n\n");download((c.title||"conversation").replace(/[^a-z0-9-_]/gi,"-")+".md",text,"text/markdown")}
+$("chatForm").addEventListener("submit",e=>{e.preventDefault();if(busy){aborter?.abort();return}const text=input.value.trim();if(!text&&!queued.length)return;const files=queued.splice(0);attachmentTray();const extracted=files.filter(f=>f.extracted).map(f=>"\n\n[Document: "+f.name+"]\n"+f.extracted).join("");const imgs=files.filter(f=>f.dataUrl);const prompt=(text||"Please analyse the attached files.")+extracted+(imgs.length?"\n\nPlease inspect the attached image(s): "+imgs.map(f=>f.name).join(", "):"");input.value="";input.style.height="auto";send(prompt,files)});
+$("attachBtn").addEventListener("click",()=>$("fileInput").click());
+$("fileInput").addEventListener("change",e=>{addFiles(e.target.files);e.target.value=""});
+$("chatForm").addEventListener("dragover",e=>{e.preventDefault();$("chatForm").classList.add("drag-active")});
+$("chatForm").addEventListener("dragleave",()=>$("chatForm").classList.remove("drag-active"));
+$("chatForm").addEventListener("drop",e=>{e.preventDefault();$("chatForm").classList.remove("drag-active");addFiles(e.dataTransfer.files)});
+input.addEventListener("input",()=>{input.style.height="auto";input.style.height=Math.min(input.scrollHeight,190)+"px"});
+input.addEventListener("keydown",e=>{if(e.key==="Enter"&&!e.shiftKey){e.preventDefault();$("chatForm").requestSubmit()}});
+$("newChatBtn").onclick=newChat;$("chatSearch").addEventListener("input",renderChats);
+document.querySelectorAll("[data-prompt]").forEach(b=>b.addEventListener("click",()=>{input.value=b.dataset.prompt;input.focus();input.dispatchEvent(new Event("input"))}));
+messages.addEventListener("click",e=>{
+ const b=e.target.closest("button");if(!b)return;const c=current();if(!c)return;
+ if(b.dataset.copy!==undefined){const m=c.messages[+b.dataset.copy];navigator.clipboard?.writeText(m?.content||"").then(()=>toast("Copied."),()=>toast("Clipboard unavailable."))}
+ if(b.dataset.edit!==undefined){const i=+b.dataset.edit,m=c.messages[i];if(m){input.value=m.content;c.messages=c.messages.slice(0,i);persist();render();input.focus()}}
+ if(b.dataset.regenerate!==undefined){const last=[...c.messages].reverse().find(m=>m.role==="user");if(last)send(last.content,[],true)}
+ if(b.classList.contains("copy-code")){const code=b.closest("pre").querySelector("code").textContent;navigator.clipboard?.writeText(code).then(()=>toast("Code copied."))}
+});
+$("settingsBtn").onclick=()=>{$("workerUrl").value=cfg().url;$("appPassword").value=cfg().password;$("settingsModal").classList.remove("hidden")};
+$("closeSettings").onclick=()=>$("settingsModal").classList.add("hidden");
+$("settingsModal").addEventListener("click",e=>{if(e.target===$("settingsModal"))$("settingsModal").classList.add("hidden")});
+$("saveSettings").onclick=()=>{const url=$("workerUrl").value.trim(),pw=$("appPassword").value;if(!/^https:\/\//i.test(url)||!pw){$("connectionStatus").textContent="Enter a valid HTTPS Worker URL and workspace password.";$("connectionStatus").className="connection-status error";return}sessionStorage.setItem("genai_worker_url",url);sessionStorage.setItem("genai_app_password",pw);$("connectionStatus").textContent="Saved for this browser session.";$("connectionStatus").className="connection-status success";toast("Settings saved.")};
+$("testConnection").onclick=async()=>{const s=$("connectionStatus");s.textContent="Checking connection…";s.className="connection-status";try{const url=$("workerUrl").value.trim(),pw=$("appPassword").value;if(!url||!pw)throw Error("Enter Worker URL and password.");const r=await fetch(url.replace(/\/$/,"")+"/api/models",{headers:{"X-App-Password":pw}});const d=await r.json().catch(()=>({}));if(!r.ok)throw Error(d.error||"Connection failed ("+r.status+")");s.textContent="Connected. Model endpoint responded.";$("modelPill").textContent="Ollama · connected";s.className="connection-status success"}catch(e){s.textContent=e.message;s.className="connection-status error"}};
+$("themeBtn").onclick=()=>{root.classList.toggle("light");localStorage.setItem("genai_theme",root.classList.contains("light")?"light":"dark")};
+if(localStorage.getItem("genai_theme")==="light")root.classList.add("light");
+$("menuBtn").onclick=()=>$("sidebar").classList.add("open");$("sidebarClose").onclick=()=>$("sidebar").classList.remove("open");
+$("clearBtn").onclick=()=>{const c=current();if(c&&confirm("Clear all messages in this conversation?")){c.messages=[];c.title="New conversation";persist();render()}};
+$("exportBtn").onclick=()=>exportChat(current());
+$("exportAllBtn").onclick=()=>{if(!chats.length)return toast("No conversations to export.");download("genai-conversations.json",JSON.stringify(chats,(k,v)=>k==="imageData"?undefined:v,2),"application/json")};
+document.addEventListener("keydown",e=>{if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==="k"){e.preventDefault();newChat()}if(e.key==="/"&&!["INPUT","TEXTAREA"].includes(document.activeElement.tagName)){e.preventDefault();$("chatSearch").focus()}if(e.key==="Escape"){$("settingsModal").classList.add("hidden");$("sidebar").classList.remove("open")}});
+if(!chats.length){chats=[{id:uid(),title:"New conversation",messages:[],createdAt:Date.now()}];activeId=chats[0].id;persist()}
+render();
 })();
