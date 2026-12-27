@@ -58,8 +58,9 @@ function render(){
 function newChat(){const c={id:uid(),title:"New conversation",messages:[],createdAt:Date.now()};chats.push(c);activeId=c.id;persist();render();input.focus()}
 async function worker(path,body,signal){
  const c=cfg();if(!c.url||!c.password)throw Error("Open Settings & connection and save your Worker URL and workspace password.");
- const res=await fetch(c.url.replace(/\/$/,"")+path,{method:body?"POST":"GET",headers:{"Content-Type":"application/json","X-App-Password":c.password},body:body?JSON.stringify(body):undefined,signal});
- const data=await res.json().catch(()=>({error:"The server returned an invalid response."}));if(!res.ok)throw Error(data.error||data.message||"Request failed ("+res.status+")");return data;
+ const res=await fetch(c.url.replace(/\/$/,"")+path,{method:body?"POST":"GET",headers:{"Accept":"application/json","Content-Type":"application/json","X-App-Password":c.password},body:body?JSON.stringify(body):undefined,signal});
+ const raw=await res.text();let data;try{data=raw?JSON.parse(raw):{}}catch{throw Error("Worker returned non-JSON (HTTP "+res.status+"): "+raw.slice(0,300));}
+ if(!res.ok)throw Error(data.error||data.message||"Request failed ("+res.status+")");return data;
 }
 async function send(text,files=[],regenerate=false){
  if(busy)return;if(!current())newChat();const c=current();
@@ -70,7 +71,7 @@ async function send(text,files=[],regenerate=false){
  try{
   aborter=new AbortController();
   const history=c.messages.map(m=>m.role==="user"&&m.imageData?.length?{role:"user",content:[{type:"text",text:m.content},...m.imageData.map(url=>({type:"image_url",image_url:{url}}))]}:{role:m.role,content:m.content});
-  const result=await worker("/api/chat",{messages:history,temperature:0.7},aborter.signal);
+  const result=await worker("/api/chat",{model:"qwen3.5:4b",messages:history,temperature:0.7,stream:false},aborter.signal);
   const answer=result.choices?.[0]?.message?.content;
   if(typeof answer!=="string"||!answer.trim())throw Error("The model returned an empty response.");
   c.messages.push({role:"assistant",content:answer,createdAt:Date.now()});
