@@ -89,9 +89,9 @@ async function send(text,files=[],regenerate=false){
   const mode=$("responseMode")?.value||localStorage.getItem(MODE_KEY)||"balanced";
   const modeConfig={
    quick:{reasoning_effort:"none",max_tokens:256,temperature:0.25,label:"Quick"},
-   balanced:{reasoning_effort:"medium",max_tokens:512,temperature:0.45,label:"Balanced"},
-   deep:{reasoning_effort:"high",max_tokens:1024,temperature:0.4,label:"Deep thinking"}
-  }[mode]||{reasoning_effort:"medium",max_tokens:1024,temperature:0.45,label:"Balanced"};
+   balanced:{reasoning_effort:"none",max_tokens:512,temperature:0.45,label:"Balanced"},
+   deep:{reasoning_effort:"none",max_tokens:1024,temperature:0.4,label:"Deep thinking"}
+  }[mode]||{reasoning_effort:"none",max_tokens:512,temperature:0.45,label:"Balanced"};
   // Optional live web search. Search runs through the protected API Worker; keys never enter the browser.
   let webContext="",webSources=[];
   if(webSearchEnabled){
@@ -108,18 +108,61 @@ async function send(text,files=[],regenerate=false){
   const liveText=live.querySelector(".streaming-text");let answer="",usage={};
   const response=await workerStream("/api/chat",{model:"qwen3.5:4b",messages:history,temperature:modeConfig.temperature,max_tokens:modeConfig.max_tokens,reasoning_effort:modeConfig.reasoning_effort,stream:true,keep_alive:"30m"},aborter.signal);
   if(!response.body)throw Error("The gateway did not provide a response stream. Check that the Ollama endpoint supports streaming.");
-  const reader=response.body.getReader(),decoder=new TextDecoder();let buffer="";
-  const consumeLine=line=>{
-   if(!line.startsWith("data:"))return;
-   const payload=line.slice(5).trim();if(!payload||payload==="[DONE]")return;
-   let chunk;try{chunk=JSON.parse(payload)}catch{return}
+  const contentType=(response.headers.get("Content-Type")||"").toLowerCase();
+  const appendAnswer=value=>{
+   if(typeof value==="string"&&value){
+    answer+=value;
+    liveText.textContent=answer;
+    messages.scrollTop=messages.scrollHeight;
+   }
+  };
+  const readCompletionObject=chunk=>{
+   if(!chunk||typeof chunk!=="object")return;
    if(chunk.error)throw Error(typeof chunk.error==="string"?chunk.error:JSON.stringify(chunk.error));
    if(chunk.usage)usage=chunk.usage;
-   const delta=chunk.choices?.[0]?.delta?.content??chunk.choices?.[0]?.message?.content??"";
-   if(typeof delta==="string"&&delta){answer+=delta;liveText.textContent=answer;messages.scrollTop=messages.scrollHeight}
+   const choice=chunk.choices?.[0]||{};
+   const delta=choice.delta||{};
+   // Deliberately ignore reasoning tokens; only display the final answer.
+   if(typeof delta.content==="string")appendAnswer(delta.content);
+   else if(typeof choice.message?.content==="string")appendAnswer(choice.message.content);
+   else if(typeof choice.text==="string")appendAnswer(choice.text);
+   if(typeof chunk.response==="string")appendAnswer(chunk.response);
   };
-  while(true){const part=await reader.read();if(part.done)break;buffer+=decoder.decode(part.value,{stream:true});const lines=buffer.split(/\r?\n/);buffer=lines.pop()||"";for(const line of lines)consumeLine(line)}
-  buffer+=decoder.decode();if(buffer.trim())consumeLine(buffer.trim());
+
+  if(contentType.includes("application/json")){
+   const raw=await response.text();
+   let data;
+   try{data=JSON.parse(raw)}catch{throw Error("The model gateway returned invalid JSON: "+raw.slice(0,300))}
+   readCompletionObject(data);
+   if(!answer.trim()&&data.choices?.[0]?.message?.reasoning){
+    throw Error("Qwen returned reasoning but no final answer. Check reasoning_effort and output-token limits in the Cloudflare Worker.");
+   }
+  }else{
+   const reader=response.body?.getReader();
+   if(!reader)throw Error("The gateway did not provide a readable response stream.");
+   const decoder=new TextDecoder();
+   let buffer="";
+   const consumeLine=line=>{
+    if(!line.startsWith("data:"))return;
+    const payload=line.slice(5).trim();
+    if(!payload||payload==="[DONE]")return;
+    let chunk;
+    try{chunk=JSON.parse(payload)}catch{
+     throw Error("The model returned an unreadable streaming event: "+payload.slice(0,200));
+    }
+    readCompletionObject(chunk);
+   };
+   while(true){
+    const part=await reader.read();
+    if(part.done)break;
+    buffer+=decoder.decode(part.value,{stream:true});
+    const lines=buffer.split(/\\r?\\n/);
+    buffer=lines.pop()||"";
+    for(const line of lines)consumeLine(line);
+   }
+   buffer+=decoder.decode();
+   if(buffer.trim())consumeLine(buffer.trim());
+  }
   const elapsed=Math.round(performance.now()-started);
   if(!answer.trim())throw Error("The model returned an empty response. Check Colab logs and confirm Ollama is serving qwen3.5:4b.");
   const estimateTokens=value=>Math.max(1,Math.ceil((typeof value==="string"?value:JSON.stringify(value)).length/4));
