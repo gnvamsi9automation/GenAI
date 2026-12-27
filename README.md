@@ -101,3 +101,48 @@ The workspace password is held in session storage for the current browser tab/se
 - This first version uses non-streaming replies because the current FastAPI gateway is configured with `stream=False`.
 - The 4B model has much smaller capabilities than ChatGPT's hosted models.
 - Add rate limiting or Cloudflare Turnstile before sharing the site publicly. Do not expose an unrestricted proxy.
+
+## Sogali AI integrations (Gmail + web search)
+
+The chat interface now includes **Web search** and **Gmail** composer switches, plus a Gmail Connect button in Settings. These require the integration helper in `worker/sogali-integrations-addon.js` to be merged into the separate permanent `genai-api` Cloudflare Worker. Do not replace the existing Worker blindly: preserve its current chat, model and tunnel-registration routes.
+
+### Configure the permanent genai-api Worker
+
+1. Open Cloudflare Dashboard → Workers & Pages → `genai-api` → Edit code.
+2. Open `worker/sogali-integrations-addon.js` in this repository and copy its contents into the Worker script above the existing `export default`.
+3. At the beginning of the existing `fetch(request, env, ctx)` handler, insert:
+
+   ```js
+   const addon = await handleSogaliIntegration(request, env);
+   if (addon) return addon;
+   ```
+
+4. Keep the existing `GENAI_KV` binding and `APP_PASSWORD` secret. Add these Worker secrets:
+   - `BRAVE_SEARCH_API_KEY` — from the Brave Search API dashboard.
+   - `GOOGLE_CLIENT_ID` — Google OAuth Web application client ID.
+   - `GOOGLE_CLIENT_SECRET` — matching Google OAuth client secret.
+5. Deploy the Worker.
+
+### Configure Gmail OAuth in Google Cloud
+
+1. Create/select a project at [Google Cloud Console](https://console.cloud.google.com/).
+2. Enable **Gmail API** and configure the OAuth consent screen.
+3. Create an OAuth Client ID with application type **Web application**.
+4. Add this exact authorised redirect URI: `https://genai-api.gnvamsi9automation.workers.dev/auth/google/callback`.
+5. Add your own Google account as a test user if the consent screen is in Testing mode.
+6. Add the client ID and client secret to the Cloudflare Worker secrets above.
+
+The integration requests only `gmail.readonly`. The current Gmail search endpoint returns message subjects, senders, dates and snippets; it does not send, delete or modify email. OAuth refresh tokens are stored in the existing Worker KV namespace. Restrict access to this personal Worker and do not share its workspace password.
+
+### Configure web search
+
+Create a Brave Search API key at [Brave Search API](https://api-dashboard.search.brave.com/). Add it as the `BRAVE_SEARCH_API_KEY` Worker secret. Brave currently documents a $5 monthly credit on its API plans; account activation requires a payment card. Check the current plan and pricing before enabling usage.
+
+### Use the new controls
+
+- Refresh Sogali AI with a hard refresh (Ctrl+Shift+R).
+- Open Settings → Connect Gmail and approve Google's read-only permission.
+- In the composer, select **Gmail** before asking about emails.
+- Select **Web search** before asking for current information. Search results are passed to Qwen and displayed as source links.
+
+Until the helper is merged into the permanent Worker and the secrets are configured, these controls will show configuration errors rather than silently pretending to work.
