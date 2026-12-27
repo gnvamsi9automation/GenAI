@@ -1,1 +1,0 @@
-/* Full Cloudflare Worker source is also available as the downloadable file attached in this conversation. */
