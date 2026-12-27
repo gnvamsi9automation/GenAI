@@ -8,7 +8,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Manrope:wght@500;600;700;800&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="./assets/css/style.css?v=20261227-7">
+  <link rel="stylesheet" href="./assets/css/style.css?v=20261227-8">
 </head>
 <body>
 <div class="app" id="app">
@@ -51,7 +51,7 @@
         <div id="attachmentTray" class="attachment-tray hidden" aria-live="polite"></div>
         <textarea id="promptInput" rows="1" placeholder="Message Sogali AI..." aria-label="Message Sogali AI"></textarea>
         <input id="fileInput" type="file" multiple hidden accept=".txt,.md,.csv,.json,.xml,.html,.css,.js,.py,.sql,.log,.pdf,.docx,.xlsx,.xls,.pptx,.png,.jpg,.jpeg,.webp">
-        <div class="composer-extra"><button type="button" class="tool-chip" id="attachBtn" title="Attach files">＋ Attach files</button><button type="button" class="tool-chip web-search-toggle" id="webSearchBtn" aria-pressed="false" title="Search the web for current information">⌕ Web search</button><button type="button" class="tool-chip" id="voiceBtn" title="Voice input">♩ Voice</button><span class="tool-hint">PDF · Word · Excel · CSV · code · images</span></div>
+        <div class="composer-extra"><button type="button" class="tool-chip" id="attachBtn" title="Attach files">＋ Attach files</button><button type="button" class="tool-chip web-search-toggle" id="webSearchBtn" aria-pressed="false" title="Search the web for current information">⌕ Web search</button><button type="button" class="tool-chip gmail-search-toggle" id="gmailSearchBtn" aria-pressed="false" disabled title="Connect Gmail in Settings first">✉ Gmail</button><button type="button" class="tool-chip" id="voiceBtn" title="Voice input">♩ Voice</button><span class="tool-hint">PDF · Word · Excel · CSV · code · images</span></div>
         <div class="composer-toolbar"><div class="composer-tools"><label class="mode-label" for="responseMode">Response</label><select id="responseMode" class="mode-select" aria-label="Response mode"><option value="quick">Quick</option><option value="balanced" selected>Balanced</option><option value="deep">Deep thinking</option></select><span class="secure-note"><span>♧</span> Your private workspace</span><span class="keyboard-note">Enter to send · Shift + Enter for a new line</span></div><button class="send-button" id="sendBtn" type="submit" aria-label="Send message"><span>↑</span></button></div>
       </form>
       <div class="footer-note">Sogali AI can make mistakes. Verify important information before relying on it.</div>
@@ -77,6 +77,6 @@
 <script src="https://cdnjs.cloudflare.com/ajax/libs/mammoth/1.8.0/mammoth.browser.min.js" defer></script>
 <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js" defer></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js" defer></script>
-<script src="./assets/js/app.js?v=20261227-7" defer></script>
+<script src="./assets/js/app.js?v=20261227-8" defer></script>
 </body>
 </html>
