@@ -84,8 +84,8 @@ async function send(text,files=[],regenerate=false){
    const query=[...c.messages].reverse().find(m=>m.role==="user")?.content||"";
    const mailData=await worker("/api/gmail/search?q="+encodeURIComponent(query),null,aborter.signal);
    const mailRows=mailData.messages||[];
-   if(!mailRows.length)gmailContext="\\n\\nGMAIL SEARCH: No matching emails were returned.";
-   else gmailContext="\\n\\nGMAIL SEARCH RESULTS (metadata and snippets only):\\n"+mailRows.map((m,i)=>"["+(i+1)+"] Subject: "+m.subject+"\\nFrom: "+m.from+"\\nDate: "+m.date+"\\nSnippet: "+m.snippet).join("\\n\\n");
+   if(!mailRows.length)gmailContext="\n\nGMAIL SEARCH: No matching emails were returned.";
+   else gmailContext="\n\nGMAIL SEARCH RESULTS (metadata and snippets only):\n"+mailRows.map((m,i)=>"["+(i+1)+"] Subject: "+m.subject+"\\nFrom: "+m.from+"\\nDate: "+m.date+"\\nSnippet: "+m.snippet).join("\n\n");
   }
   if(webSearchEnabled){
    const query=[...c.messages].reverse().find(m=>m.role==="user")?.content||"";
@@ -96,7 +96,7 @@ async function send(text,files=[],regenerate=false){
    webContext="\n\nLIVE WEB SEARCH RESULTS (use these sources, distinguish facts from inference, and include clickable Markdown links):\n"+webSources.map((x,i)=>"["+(i+1)+"] "+x.title+"\nURL: "+x.url+"\n"+x.description).join("\n\n");
   }
   // Only this conversation's messages are sent. Other chats are never included.
-  const history=[{role:"system",content:"You are Sogali AI. Maintain continuity using the conversation messages below. Resolve follow-up references using earlier messages in this same conversation. Do not assume information from other chats. If context is missing, ask a concise clarifying question. When live web search results are supplied, ground current claims in them and cite sources using Markdown links."+webContext},...c.messages.map(m=>m.role==="user"&&m.imageData?.length?{role:"user",content:[{type:"text",text:m.content},...m.imageData.map(url=>({type:"image_url",image_url:{url}}))]}:{role:m.role,content:m.content})];
+  const history=[{role:"system",content:"You are Sogali AI. Maintain continuity using the conversation messages below. Resolve follow-up references using earlier messages in this same conversation. Do not assume information from other chats. If context is missing, ask a concise clarifying question. When live web search results are supplied, ground current claims in them and cite sources using Markdown links."+webContext+gmailContext},...c.messages.map(m=>m.role==="user"&&m.imageData?.length?{role:"user",content:[{type:"text",text:m.content},...m.imageData.map(url=>({type:"image_url",image_url:{url}}))]}:{role:m.role,content:m.content})];
   const started=performance.now();
   const result=await worker("/api/chat",{model:"qwen3.5:4b",messages:history,temperature:modeConfig.temperature,max_tokens:modeConfig.max_tokens,reasoning_effort:modeConfig.reasoning_effort,stream:false},aborter.signal);
   const elapsed=Math.round(performance.now()-started);
