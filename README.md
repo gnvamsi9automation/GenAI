@@ -4,12 +4,24 @@ A lightweight ChatGPT-style web interface for your own Ollama model. The static 
 
 ## What is included
 
-- ChatGPT-inspired responsive interface
-- Multiple conversations and browser-local chat history
-- Dark/light appearance
-- Copy responses, regenerate, clear and export Markdown
+### Working in the browser
+- Responsive chat workspace, conversation search, local chat history and dark/light appearance
+- Copy response, regenerate, edit user prompt, clear conversation and export Markdown / JSON
+- Drag-and-drop and picker-based attachments
+- Text extraction from PDF, DOCX, PPTX, XLSX, XLS, CSV, JSON, Markdown, text and common source-code files
+- Image attachments sent in OpenAI-compatible vision format (requires a vision-capable model and gateway)
+- Browser voice dictation where SpeechRecognition is supported (Chrome / Edge)
+- Attachment size limits: 12 MB per file; 5 MB per image; document extraction is capped to keep prompts manageable
+- Keyboard shortcuts and prompt starter cards
 - Ollama API connection through a Cloudflare Worker
 - No Ollama API key stored in browser JavaScript
+
+### Current backend limitations
+- The current Colab FastAPI gateway uses a fixed model and non-streaming responses. A model picker, live token streaming and reliable stop-generation require gateway changes.
+- Image understanding depends on the exact Ollama model build supporting vision and the gateway accepting multimodal OpenAI message content. Text-only models cannot analyse image pixels.
+- Web search, image generation, speech output, audio-file transcription, long-term vector memory / RAG, multi-user accounts and cross-device sync are not enabled by this starter backend. They need additional services, models, storage or API integrations.
+- File parsing happens in the browser. Scanned PDFs need OCR, which is not included yet.
+- Third-party PDF / Office parsing libraries load from public CDNs, so those file types need an internet connection.
 
 ## Architecture
 
