@@ -3,7 +3,7 @@
 const $=id=>document.getElementById(id);
 const STORE="genai_chats_v3",OLD="genai_chats_v2",MODE_KEY="sogali_response_mode";
 const root=document.documentElement,input=$("promptInput"),messages=$("messages");
-let chats=readChats(),activeId=chats[0]?.id||null,busy=false,aborter=null,queued=[],toastTimer;
+let chats=readChats(),activeId=chats[0]?.id||null,busy=false,aborter=null,queued=[],toastTimer,webSearchEnabled=false;
 const cfg=()=>({url:sessionStorage.getItem("genai_worker_url")||"",password:sessionStorage.getItem("genai_app_password")||""});
 function readChats(){try{const a=JSON.parse(localStorage.getItem(STORE)||localStorage.getItem(OLD)||"[]");return Array.isArray(a)?a.filter(x=>x&&x.id&&Array.isArray(x.messages)):[]}catch{return[]}}
 function persist(){try{localStorage.setItem(STORE,JSON.stringify(chats,(k,v)=>k==="imageData"?undefined:v))}catch{toast("Storage is full. Export old conversations and remove them to free space.")}}
@@ -30,7 +30,8 @@ function renderMessage(m,i){
  const bubble=document.createElement("div");bubble.className="message-content "+(user?"user-bubble":"assistant-bubble");bubble.innerHTML=markdown(m.content||"");
  body.append(meta,bubble);
  if(!user&&m.metrics){const x=document.createElement("div");x.className="response-metrics";const seconds=(m.metrics.durationMs/1000).toFixed(2);const tokenLabel=m.metrics.exact?"tokens":"estimated tokens";x.textContent="Response "+seconds+"s  ·  Input "+m.metrics.inputTokens.toLocaleString()+"  ·  Output "+m.metrics.outputTokens.toLocaleString()+"  ·  Total "+m.metrics.totalTokens.toLocaleString()+" "+tokenLabel+"  ·  "+(m.metrics.mode||"Balanced");body.append(x)}
- if(m.files?.length){const f=document.createElement("div");f.className="message-files";m.files.forEach(n=>{const x=document.createElement("span");x.className="message-file";x.textContent="▤ "+n;f.append(x)});body.append(f)}
+ if(!user&&m.sources?.length){const src=document.createElement("div");src.className="message-sources";const heading=document.createElement("b");heading.textContent="Sources";src.append(heading);m.sources.forEach(s=>{const link=document.createElement("a");link.href=s.url;link.target="_blank";link.rel="noopener noreferrer";link.textContent=s.title;src.append(link)});body.append(src)}
+ if(!user&&m.files?.length){const f=document.createElement("div");f.className="message-files";m.files.forEach(n=>{const x=document.createElement("span");x.className="message-file";x.textContent="▤ "+n;f.append(x)});body.append(f)}
  const actions=document.createElement("div");actions.className="message-actions";
  actions.innerHTML='<button type="button" data-copy="'+i+'">▢ Copy</button>'+(user?'<button type="button" data-edit="'+i+'">✎ Edit</button>':'<button type="button" data-regenerate="'+i+'">↻ Regenerate</button>');
  body.append(actions);row.append(av,body);return row;
@@ -77,8 +78,18 @@ async function send(text,files=[],regenerate=false){
    balanced:{reasoning_effort:"medium",max_tokens:1024,temperature:0.45,label:"Balanced"},
    deep:{reasoning_effort:"high",max_tokens:2048,temperature:0.4,label:"Deep thinking"}
   }[mode]||{reasoning_effort:"medium",max_tokens:1024,temperature:0.45,label:"Balanced"};
+  // Optional live web search. Search runs through the protected API Worker; keys never enter the browser.
+  let webContext="",webSources=[];
+  if(webSearchEnabled){
+   const query=[...c.messages].reverse().find(m=>m.role==="user")?.content||"";
+   const searchData=await worker("/api/search",{q:query},aborter.signal);
+   const results=searchData.web?.results||searchData.results||[];
+   webSources=results.slice(0,6).map(x=>({title:x.title||"Web result",url:x.url||"",description:x.description||x.snippet||""})).filter(x=>/^https?:\/\//i.test(x.url));
+   if(!webSources.length)throw Error("Web search returned no usable results. Check the Brave Search API key and Worker configuration.");
+   webContext="\n\nLIVE WEB SEARCH RESULTS (use these sources, distinguish facts from inference, and include clickable Markdown links):\n"+webSources.map((x,i)=>"["+(i+1)+"] "+x.title+"\nURL: "+x.url+"\n"+x.description).join("\n\n");
+  }
   // Only this conversation's messages are sent. Other chats are never included.
-  const history=[{role:"system",content:"You are Sogali AI. Maintain continuity using the conversation messages below. Resolve follow-up references using earlier messages in this same conversation. Do not assume information from other chats. If context is missing, ask a concise clarifying question."},...c.messages.map(m=>m.role==="user"&&m.imageData?.length?{role:"user",content:[{type:"text",text:m.content},...m.imageData.map(url=>({type:"image_url",image_url:{url}}))]}:{role:m.role,content:m.content})];
+  const history=[{role:"system",content:"You are Sogali AI. Maintain continuity using the conversation messages below. Resolve follow-up references using earlier messages in this same conversation. Do not assume information from other chats. If context is missing, ask a concise clarifying question. When live web search results are supplied, ground current claims in them and cite sources using Markdown links."+webContext},...c.messages.map(m=>m.role==="user"&&m.imageData?.length?{role:"user",content:[{type:"text",text:m.content},...m.imageData.map(url=>({type:"image_url",image_url:{url}}))]}:{role:m.role,content:m.content})];
   const started=performance.now();
   const result=await worker("/api/chat",{model:"qwen3.5:4b",messages:history,temperature:modeConfig.temperature,max_tokens:modeConfig.max_tokens,reasoning_effort:modeConfig.reasoning_effort,stream:false},aborter.signal);
   const elapsed=Math.round(performance.now()-started);
@@ -89,7 +100,7 @@ async function send(text,files=[],regenerate=false){
   const inputEstimate=estimateTokens(history.map(m=>typeof m.content==="string"?m.content:JSON.stringify(m.content)).join("\n"));
   const inputTokens=Number.isFinite(usage.prompt_tokens)?usage.prompt_tokens:inputEstimate;
   const outputTokens=Number.isFinite(usage.completion_tokens)?usage.completion_tokens:estimateTokens(answer);
-  c.messages.push({role:"assistant",content:answer,createdAt:Date.now(),metrics:{durationMs:elapsed,inputTokens,outputTokens,totalTokens:Number.isFinite(usage.total_tokens)?usage.total_tokens:inputTokens+outputTokens,exact:Number.isFinite(usage.prompt_tokens)&&Number.isFinite(usage.completion_tokens),mode:modeConfig.label}});
+  c.messages.push({role:"assistant",content:answer,createdAt:Date.now(),metrics:{durationMs:elapsed,inputTokens,outputTokens,totalTokens:Number.isFinite(usage.total_tokens)?usage.total_tokens:inputTokens+outputTokens,exact:Number.isFinite(usage.prompt_tokens)&&Number.isFinite(usage.completion_tokens),mode:modeConfig.label,webSearch:webSearchEnabled,sources:webSources}});
  }catch(e){c.messages.push({role:"assistant",content:e.name==="AbortError"?"_Generation stopped._":"**AI request failed**\n\n"+e.message,createdAt:Date.now()})}
  finally{aborter=null;busy=false;persist();btn.innerHTML="<span>↑</span>";btn.title="Send message";render();input.focus()}
 }
@@ -109,6 +120,10 @@ function download(name,data,type){const a=document.createElement("a"),url=URL.cr
 function exportChat(c){if(!c)return toast("No conversation selected.");const text="# "+c.title+"\n\n"+c.messages.map(m=>"## "+(m.role==="user"?"You":"Sogali AI")+"\n\n"+m.content).join("\n\n---\n\n");download((c.title||"conversation").replace(/[^a-z0-9-_]/gi,"-")+".md",text,"text/markdown")}
 $("chatForm").addEventListener("submit",e=>{e.preventDefault();if(busy){aborter?.abort();return}const text=input.value.trim();if(!text&&!queued.length)return;const files=queued.splice(0);attachmentTray();const extracted=files.filter(f=>f.extracted).map(f=>"\n\n[Document: "+f.name+"]\n"+f.extracted).join("");const imgs=files.filter(f=>f.dataUrl);const prompt=(text||"Please analyse the attached files.")+extracted+(imgs.length?"\n\nPlease inspect the attached image(s): "+imgs.map(f=>f.name).join(", "):"");input.value="";input.style.height="auto";send(prompt,files)});
 $("attachBtn").addEventListener("click",()=>$("fileInput").click());
+ const webBtn=$("webSearchBtn");
+ if(webBtn){webBtn.addEventListener("click",()=>{webSearchEnabled=!webSearchEnabled;webBtn.classList.toggle("active",webSearchEnabled);webBtn.setAttribute("aria-pressed",String(webSearchEnabled));toast(webSearchEnabled?"Web search enabled for the next messages.":"Web search disabled.")})}
+ const gmailBtn=$("connectGmailBtn");
+ if(gmailBtn){gmailBtn.addEventListener("click",()=>{const u=cfg().url;if(!u||!cfg().password){toast("Save your API Worker URL and workspace password in Settings first.");return}window.open(u.replace(/\/$/,"")+"/auth/google","_blank","noopener,noreferrer");toast("Opening Google authorisation. The Gmail OAuth route must first be configured on your API Worker.")})}
 $("fileInput").addEventListener("change",e=>{addFiles(e.target.files);e.target.value=""});
 $("chatForm").addEventListener("dragover",e=>{e.preventDefault();$("chatForm").classList.add("drag-active")});
 $("chatForm").addEventListener("dragleave",()=>$("chatForm").classList.remove("drag-active"));
