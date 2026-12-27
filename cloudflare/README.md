@@ -1,27 +1,38 @@
-# Sogali AI — Cloudflare API search fix
+# Sogali AI — Cloudflare API Worker deployment
 
-The frontend is deployed from GitHub Pages. The `genai-api` Worker is managed manually in Cloudflare, so a GitHub commit does **not** deploy that Worker.
+The full replacement Worker is supplied in this conversation as **sogali-genai-api-worker-v3.3.js**.
 
-## One-time Cloudflare deployment
+## Replace the Worker
 
-1. Open Cloudflare Dashboard → **Workers & Pages** → **genai-api** → **Edit code**.
-2. Open [genai-api-search-route.js](./genai-api-search-route.js). Copy the complete `handleLangSearch` function (from `async function handleLangSearch` through its closing brace) into the Worker source at top level, outside `fetch()`.
-3. Inside the existing Worker `fetch(request, env)` handler, keep its current CORS, origin and APP_PASSWORD checks. After `const url = new URL(request.url);`, add this route before the chat/catch-all route:
+1. Download/open the supplied `sogali-genai-api-worker-v3.3.js` file.
+2. Open Cloudflare Dashboard → **Workers & Pages** → **genai-api** → **Edit code**.
+3. Select all existing Worker code and replace it with the complete contents of that file.
+4. Click **Deploy**.
 
-   ```js
-   if (url.pathname === "/api/search") {
-     return handleLangSearch(request, env, origin);
-   }
-   ```
+## Keep these existing settings unchanged
 
-4. Replace any older `/api/search` branch so there is only one route for that path. Do not remove or replace `/api/chat`, `/api/models`, `/internal/register-tunnel`, the `GENAI_KV` binding, or the Ollama proxy.
-5. Confirm **Settings → Variables and Secrets** still contains the secret `LANGSEARCH_API_KEY`. Do not put the key in GitHub or frontend code.
-6. Click **Deploy**.
+**Secrets**
+- `APP_PASSWORD`
+- `OLLAMA_API_KEY`
+- `TUNNEL_UPDATE_SECRET`
+- `LANGSEARCH_API_KEY`
 
-The route calls the official LangSearch endpoint, caps requests at five results, requests compact source text, and enforces an 18-second upstream timeout. It returns a consistent `results` array the frontend can read.
+**Variable**
+- `ALLOWED_ORIGIN=https://gnvamsi9automation.github.io`
 
-## Frontend changes already committed
+**KV binding**
+- `GENAI_KV` → namespace `GENAI_CONFIG`
 
-The frontend recognises LangSearch's `data.webPages.value` response format, shows live search/answer progress, limits context, and continues with a visible warning if live search is unavailable instead of leaving the chat waiting for a Cloudflare timeout.
+Do not paste secret values into the Worker source or GitHub.
 
-After GitHub Pages publishes the frontend, open Sogali AI and press **Ctrl + Shift + R**. Then deploy the Worker patch above and test Web Search with a fresh chat.
+## What v3.3 changes
+
+- Uses LangSearch's documented `data.webPages.value` response.
+- Requests five results with a bounded source-text size.
+- Stops a stalled LangSearch request after 12 seconds and returns a clear 504 JSON response.
+- Returns actionable messages for invalid keys, rate limits, and provider outages.
+- Keeps the existing Colab quick-tunnel registration and KV lookup.
+- Preserves Ollama streaming without buffering the model response.
+- Preserves Qwen's `reasoning_effort: "none"` setting.
+
+The frontend changes are committed separately. After deploying this Worker, open Sogali AI and hard-refresh with **Ctrl + Shift + R**, then test Web Search using a new conversation.
