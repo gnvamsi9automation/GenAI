@@ -9,7 +9,7 @@
  * 3. Keep the existing /api/chat, /api/models and tunnel-registration routes unchanged.
  *
  * Required existing binding/secret: GENAI_KV (KV namespace), APP_PASSWORD.
- * Add secrets: BRAVE_SEARCH_API_KEY, GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET.
+ * Add secret: LANGSEARCH_API_KEY. Gmail credentials are intentionally on hold.
  * Gmail uses read-only scope. This is a single-workspace personal integration.
  */
 
@@ -87,27 +87,44 @@ async function handleSogaliIntegration(request, env) {
   if (path === "/api/search" && request.method === "POST") {
     if (!sogaliAllowed(request, env)) return sogaliJson({ error: "Origin not allowed." }, 403, origin);
     if (!sogaliPasswordOK(request, env)) return sogaliJson({ error: "Unauthorized." }, 401, origin);
-    if (!env.BRAVE_SEARCH_API_KEY) return sogaliJson({ error: "Web search is not configured. Add BRAVE_SEARCH_API_KEY to the genai-api Worker secrets." }, 503, origin);
+    if (!env.LANGSEARCH_API_KEY) return sogaliJson({ error: "Web search is not configured. Add LANGSEARCH_API_KEY to the genai-api Worker secrets." }, 503, origin);
     let body = {};
     try { body = await request.json(); } catch { return sogaliJson({ error: "Invalid JSON body." }, 400, origin); }
     const q = String(body.q || "").trim().slice(0, 600);
     if (!q) return sogaliJson({ error: "Enter a search query." }, 400, origin);
-    const searchUrl = new URL("https://api.search.brave.com/res/v1/web/search");
-    searchUrl.searchParams.set("q", q);
-    searchUrl.searchParams.set("count", String(Math.min(20, Math.max(1, Number(body.count) || 8))));
-    searchUrl.searchParams.set("country", String(body.country || "IN").toUpperCase());
-    searchUrl.searchParams.set("search_lang", String(body.search_lang || "en").toLowerCase());
-    searchUrl.searchParams.set("text_decorations", "false");
-    const result = await fetch(searchUrl, { headers: {
-      "Accept": "application/json",
-      "X-Subscription-Token": env.BRAVE_SEARCH_API_KEY
-    }});
-    const data = await result.json();
-    if (!result.ok) {
-      const braveError = data.error?.detail || data.error?.code || data.message || (typeof data.error === "string" ? data.error : "Unknown Brave Search API error");
-      return sogaliJson({ error: "Brave Search API (" + result.status + "): " + braveError, provider: "Brave Search", providerStatus: result.status, providerCode: data.error?.code || null }, result.status, origin);
+    const requestBody = {
+      query: q,
+      count: Math.min(10, Math.max(1, Number(body.count) || 8)),
+      contents: { text: { maxCharacters: 2500 } },
+      freshness: body.freshness || "noLimit"
+    };
+    let result;
+    try {
+      result = await fetch("https://api.langsearch.com/v1/web-search", {
+        method: "POST",
+        headers: {
+          "Authorization": "Bearer " + env.LANGSEARCH_API_KEY,
+          "Content-Type": "application/json"
+        },
+        body: JSON.stringify(requestBody)
+      });
+    } catch (error) {
+      return sogaliJson({ error: "LangSearch connection failed: " + (error?.message || "Network error"), provider: "LangSearch" }, 502, origin);
     }
-    return sogaliJson({ web: { results: data.web?.results || [] }, query: data.query || {}, provider: "Brave Search" }, 200, origin);
+    let data = {};
+    try { data = await result.json(); } catch {}
+    if (!result.ok || String(data.code || "200") !== "200") {
+      const detail = data.message || data.error || ("HTTP " + result.status);
+      return sogaliJson({ error: "LangSearch API (" + result.status + "): " + detail, provider: "LangSearch", providerStatus: result.status, log_id: data.log_id || null }, result.ok ? 502 : result.status, origin);
+    }
+    const pages = data.data?.webPages?.value || [];
+    const normalized = pages.map(item => ({
+      title: item.name || item.title || "Web result",
+      url: item.url || "",
+      description: item.text || item.snippet || "",
+      published: item.datePublished || null
+    })).filter(item => /^https?:\/\//i.test(item.url));
+    return sogaliJson({ web: { results: normalized }, query: { original: q }, provider: "LangSearch", usage: data.usage || null }, 200, origin);
   }
 
   if (path === "/auth/google" && request.method === "GET") {
