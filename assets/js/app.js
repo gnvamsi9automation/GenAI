@@ -59,8 +59,9 @@ function render(){
 }
 function newChat(){const c={id:uid(),title:"New conversation",messages:[],createdAt:Date.now()};chats.push(c);activeId=c.id;persist();render();input.focus()}
 async function worker(path,body,signal){
- const c=cfg();if(!c.url||!c.password)throw Error("Open Settings & connection and save your Worker URL and workspace password.");
- const res=await fetch(c.url.replace(/\/$/,"")+path,{method:body?"POST":"GET",headers:{"Accept":"application/json","Content-Type":"application/json","X-App-Password":c.password},body:body?JSON.stringify(body):undefined,signal});
+ const settings=cfg();if(!settings.url||!settings.password)throw Error("Open Settings & connection and save your Worker URL and workspace password.");
+ let apiOrigin;try{apiOrigin=new URL(settings.url).origin}catch{throw Error("Saved Worker URL is invalid. Use https://genai-api.gnvamsi9automation.workers.dev");}
+ const res=await fetch(apiOrigin+path,{method:body?"POST":"GET",mode:"cors",credentials:"omit",cache:"no-store",headers:{"Accept":"application/json","Content-Type":"application/json","X-App-Password":settings.password},body:body?JSON.stringify(body):undefined,signal});
  const raw=await res.text();let data;try{data=raw?JSON.parse(raw):{}}catch{throw Error("Worker returned non-JSON (HTTP "+res.status+"): "+raw.slice(0,300));}
  if(!res.ok){const detail=typeof data.error==="string"?data.error:(data.error?.detail||data.error?.message||data.error?.code)||data.message||data.detail||"Request failed";throw Error("HTTP "+res.status+" — "+detail)}return data;
 }
@@ -141,8 +142,30 @@ messages.addEventListener("click",e=>{
 $("settingsBtn").onclick=()=>{$("workerUrl").value=cfg().url;$("appPassword").value=cfg().password;$("settingsModal").classList.remove("hidden")};
 $("closeSettings").onclick=()=>$("settingsModal").classList.add("hidden");
 $("settingsModal").addEventListener("click",e=>{if(e.target===$("settingsModal"))$("settingsModal").classList.add("hidden")});
-$("saveSettings").onclick=()=>{const url=$("workerUrl").value.trim(),pw=$("appPassword").value;if(!/^https:\/\//i.test(url)||!pw){$("connectionStatus").textContent="Enter a valid HTTPS Worker URL and workspace password.";$("connectionStatus").className="connection-status error";return}sessionStorage.setItem("genai_worker_url",url);sessionStorage.setItem("genai_app_password",pw);$("connectionStatus").textContent="Saved for this browser session.";$("connectionStatus").className="connection-status success";toast("Settings saved.")};
-$("testConnection").onclick=async()=>{const s=$("connectionStatus");s.textContent="Checking connection…";s.className="connection-status";try{const rawUrl=$("workerUrl").value.trim(),pw=$("appPassword").value;if(!rawUrl||!pw)throw Error("Enter Worker URL and workspace password.");let base;try{base=new URL(rawUrl)}catch{throw Error("Worker URL is not valid. Use https://genai-api.gnvamsi9automation.workers.dev");}if(base.protocol!=="https:")throw Error("Worker URL must start with https://");base.pathname=base.pathname.replace(/\/$/,"");base.search="";base.hash="";const controller=new AbortController(),timeout=setTimeout(()=>controller.abort(),15000);let r;try{r=await fetch(base.origin+base.pathname+"/api/models",{method:"GET",mode:"cors",cache:"no-store",headers:{"Accept":"application/json","X-App-Password":pw},signal:controller.signal})}finally{clearTimeout(timeout)}const raw=await r.text();let d={};try{d=raw?JSON.parse(raw):{}}catch{}if(!r.ok)throw Error("HTTP "+r.status+" — "+(d.error||raw||"Worker request failed"));if(!d.data&&!d.models&&!Array.isArray(d))throw Error("Worker responded, but the model list format was unexpected. Check /api/models.");sessionStorage.setItem("genai_worker_url",base.origin+base.pathname);sessionStorage.setItem("genai_app_password",pw);s.textContent="Connected. Worker and model endpoint responded."; $("modelPill").textContent="Ollama · connected";s.className="connection-status success"}catch(e){let msg=e.name==="AbortError"?"Connection timed out after 15 seconds. Check whether genai-api is deployed and Colab is running.":e instanceof TypeError?"Browser could not reach the Worker. Check that the URL is https://genai-api.gnvamsi9automation.workers.dev, and Cloudflare ALLOWED_ORIGIN is exactly https://gnvamsi9automation.github.io. Also deploy the latest Worker code.":e.message;s.textContent=msg;s.className="connection-status error"}};
+$("saveSettings").onclick=()=>{const url=$("workerUrl").value.trim(),pw=$("appPassword").value;let apiOrigin="";try{const parsed=new URL(url);if(parsed.protocol==="https:")apiOrigin=parsed.origin}catch{}if(!apiOrigin||!pw){$("connectionStatus").textContent="Enter a valid HTTPS Worker URL and workspace password.";$("connectionStatus").className="connection-status error";return}sessionStorage.setItem("genai_worker_url",apiOrigin);sessionStorage.setItem("genai_app_password",pw);$("workerUrl").value=apiOrigin;$("connectionStatus").tex$("testConnection").onclick=async()=>{
+ const s=$("connectionStatus");s.textContent="Checking connection…";s.className="connection-status";
+ let endpoint="";
+ try{
+  const rawUrl=$("workerUrl").value.trim(),pw=$("appPassword").value;
+  if(!rawUrl||!pw)throw Error("Enter Worker URL and workspace password.");
+  let base;try{base=new URL(rawUrl)}catch{throw Error("Worker URL is invalid. Use https://genai-api.gnvamsi9automation.workers.dev");}
+  if(base.protocol!=="https:")throw Error("Worker URL must use HTTPS.");
+  const apiOrigin=base.origin;endpoint=apiOrigin+"/api/models";
+  if(location.origin!=="https://gnvamsi9automation.github.io")throw Error("You are opening Sogali from "+location.origin+". Open https://gnvamsi9automation.github.io/GenAI/ so the Worker receives the configured website origin.");
+  const controller=new AbortController(),timeout=setTimeout(()=>controller.abort(),20000);let response;
+  try{response=await fetch(endpoint,{method:"GET",mode:"cors",credentials:"omit",cache:"no-store",redirect:"follow",headers:{"Accept":"application/json","X-App-Password":pw},signal:controller.signal})}finally{clearTimeout(timeout)}
+  const raw=await response.text();let data={};try{data=raw?JSON.parse(raw):{}}catch{}
+  if(!response.ok)throw Error("HTTP "+response.status+" — "+(data.error||raw||"Worker request failed"));
+  const models=Array.isArray(data.data)?data.data:Array.isArray(data.models)?data.models:null;
+  if(!models)throw Error("Worker responded, but /api/models did not return the expected Ollama model list.");
+  sessionStorage.setItem("genai_worker_url",apiOrigin);sessionStorage.setItem("genai_app_password",pw);$("workerUrl").value=apiOrigin;
+  $("modelPill").textContent="Ollama · connected";s.textContent="Connected successfully. "+models.length+" model(s) returned by Ollama.";s.className="connection-status success";
+ }catch(error){
+  let message=error.name==="AbortError"?"Connection timed out. Check that Colab is running and its tunnel is registered.":error instanceof TypeError?"Browser blocked or could not complete the cross-origin request. Page origin: "+location.origin+". API: "+(endpoint||"Worker URL not valid")+". Check the browser Network panel for the OPTIONS or GET request; this usually indicates CORS, DNS, or network blocking.":error.message;
+  s.textContent=message;s.className="connection-status error";
+ }
+};
+
 $("themeBtn").onclick=()=>{root.classList.toggle("light");localStorage.setItem("genai_theme",root.classList.contains("light")?"light":"dark")};
 if(localStorage.getItem("genai_theme")==="light")root.classList.add("light");
  if(new URLSearchParams(location.search).get("gmail")==="connected"){toast("Gmail connected. Open Settings to verify the connection.");history.replaceState({},document.title,location.pathname)}
