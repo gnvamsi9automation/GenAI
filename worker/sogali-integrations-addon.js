@@ -27,9 +27,17 @@ function sogaliJson(data, status, origin) {
 }
 
 function sogaliAllowed(request, env) {
-  const expected = env.ALLOWED_ORIGIN || "";
+  const allowed = (env.ALLOWED_ORIGIN || "")
+    .split(",").map(x => x.trim()).filter(Boolean);
   const actual = request.headers.get("Origin") || "";
-  return !expected || actual === expected;
+  return allowed.length === 0 || allowed.includes(actual);
+}
+
+function sogaliResponseOrigin(request, env) {
+  const allowed = (env.ALLOWED_ORIGIN || "")
+    .split(",").map(x => x.trim()).filter(Boolean);
+  const actual = request.headers.get("Origin") || "";
+  return allowed.length === 0 ? "*" : (allowed.includes(actual) ? actual : allowed[0]);
 }
 
 function sogaliPasswordOK(request, env) {
@@ -73,9 +81,10 @@ async function sogaliGmailFetch(env, url) {
 async function handleSogaliIntegration(request, env) {
   const url = new URL(request.url);
   const path = url.pathname;
-  const origin = env.ALLOWED_ORIGIN || "*";
+  const origin = sogaliResponseOrigin(request, env);
 
   if (request.method === "OPTIONS" && ["/api/search", "/api/integrations/status", "/api/gmail/search"].includes(path)) {
+    if (!sogaliAllowed(request, env)) return new Response(null, { status: 403 });
     return new Response(null, { status: 204, headers: {
       "Access-Control-Allow-Origin": origin,
       "Access-Control-Allow-Headers": "Content-Type, X-App-Password",
