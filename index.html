@@ -3,17 +3,17 @@
 <head>
   <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
   <meta name="theme-color" content="#111116">
-  <meta name="description" content="GenAI — a personal AI workspace powered by your own Ollama model.">
-  <title>GenAI — Personal AI Workspace</title>
+  <meta name="description" content="Sogali AI — a personal AI workspace powered by your own Ollama model.">
+  <title>Sogali AI — Personal AI Workspace</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Manrope:wght@500;600;700;800&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="./assets/css/style.css?v=20261227-4">
+  <link rel="stylesheet" href="./assets/css/style.css?v=20261227-5">
 </head>
 <body>
 <div class="app" id="app">
   <aside class="sidebar" id="sidebar">
-    <div class="brand-row"><div class="brand-icon">✳</div><div class="brand-copy"><b>GenAI</b><span>PERSONAL WORKSPACE</span></div><button class="icon-button sidebar-close" id="sidebarClose" title="Close sidebar">×</button></div>
+    <div class="brand-row"><div class="brand-icon">✳</div><div class="brand-copy"><b>Sogali AI</b><span>PERSONAL WORKSPACE</span></div><button class="icon-button sidebar-close" id="sidebarClose" title="Close sidebar">×</button></div>
     <button class="new-chat-button" id="newChatBtn"><span class="plus">＋</span> New conversation <kbd>⌘ K</kbd></button>
     <div class="sidebar-search"><span>⌕</span><input id="chatSearch" type="search" placeholder="Search conversations..." aria-label="Search conversations"><kbd>/</kbd></div>
     <div class="history-heading"><span>RECENT</span><button id="exportAllBtn" class="text-button" title="Export all conversations">Export all</button></div>
@@ -21,7 +21,7 @@
     <div class="sidebar-footer">
       <button class="sidebar-link" id="settingsBtn"><span class="nav-icon">⚙</span> Settings & connection <span class="nav-chevron">›</span></button>
       <button class="sidebar-link" id="themeBtn"><span class="nav-icon">◐</span> Appearance <span class="nav-chevron">›</span></button>
-      <div class="workspace-card"><div class="workspace-avatar">G</div><div class="workspace-meta"><b>My workspace</b><span>Chats saved on this device</span></div><span class="online-dot"></span></div>
+      <div class="workspace-card"><div class="workspace-avatar">S</div><div class="workspace-meta"><b>Sogali workspace</b><span>Chats saved on this device</span></div><span class="online-dot"></span></div>
     </div>
   </aside>
   <main class="main-panel">
@@ -49,12 +49,12 @@
     <footer class="composer-area">
       <form class="composer" id="chatForm">
         <div id="attachmentTray" class="attachment-tray hidden" aria-live="polite"></div>
-        <textarea id="promptInput" rows="1" placeholder="Message GenAI..." aria-label="Message GenAI"></textarea>
+        <textarea id="promptInput" rows="1" placeholder="Message Sogali AI..." aria-label="Message Sogali AI"></textarea>
         <input id="fileInput" type="file" multiple hidden accept=".txt,.md,.csv,.json,.xml,.html,.css,.js,.py,.sql,.log,.pdf,.docx,.xlsx,.xls,.pptx,.png,.jpg,.jpeg,.webp">
         <div class="composer-extra"><button type="button" class="tool-chip" id="attachBtn" title="Attach files">＋ Attach files</button><button type="button" class="tool-chip" id="voiceBtn" title="Voice input">♩ Voice</button><span class="tool-hint">PDF · Word · Excel · CSV · code · images</span></div>
-        <div class="composer-toolbar"><div class="composer-tools"><span class="secure-note"><span>♧</span> Your private workspace</span><span class="keyboard-note">Enter to send · Shift + Enter for a new line</span></div><button class="send-button" id="sendBtn" type="submit" aria-label="Send message"><span>↑</span></button></div>
+        <div class="composer-toolbar"><div class="composer-tools"><label class="mode-label" for="responseMode">Response</label><select id="responseMode" class="mode-select" aria-label="Response mode"><option value="quick">Quick</option><option value="balanced" selected>Balanced</option><option value="deep">Deep thinking</option></select><span class="secure-note"><span>♧</span> Your private workspace</span><span class="keyboard-note">Enter to send · Shift + Enter for a new line</span></div><button class="send-button" id="sendBtn" type="submit" aria-label="Send message"><span>↑</span></button></div>
       </form>
-      <div class="footer-note">GenAI can make mistakes. Verify important information before relying on it.</div>
+      <div class="footer-note">Sogali AI can make mistakes. Verify important information before relying on it.</div>
     </footer>
   </main>
 </div>
@@ -75,6 +75,6 @@
 <script src="https://cdnjs.cloudflare.com/ajax/libs/mammoth/1.8.0/mammoth.browser.min.js" defer></script>
 <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js" defer></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js" defer></script>
-<script src="./assets/js/app.js?v=20261227-4" defer></script>
+<script src="./assets/js/app.js?v=20261227-5" defer></script>
 </body>
 </html>
