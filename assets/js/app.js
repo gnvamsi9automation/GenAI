@@ -24,7 +24,7 @@ function markdown(src){
 }
 function renderMessage(m,i){
  const user=m.role==="user",row=document.createElement("article");row.className="message-row "+(user?"user-row":"assistant-row");
- const av=document.createElement("div");av.className="message-avatar "+(user?"user-avatar":"ai-avatar");av.textContent=user?"Y":"✳";
+ const av=document.createElement("div");av.className="message-avatar "+(user?"user-avatar":"ai-avatar");av.textContent=user?"Y":"S";
  const body=document.createElement("div");body.className="message-body";
  const meta=document.createElement("div");meta.className="message-meta";const name=document.createElement("b");name.textContent=user?"You":"Sogali AI";const time=document.createElement("span");time.textContent=new Date(m.createdAt||Date.now()).toLocaleTimeString([],{hour:"2-digit",minute:"2-digit"});meta.append(name,time);
  const bubble=document.createElement("div");bubble.className="message-content "+(user?"user-bubble":"assistant-bubble");bubble.innerHTML=markdown(m.content||"");
@@ -115,7 +115,7 @@ $("chatForm").addEventListener("dragleave",()=>$("chatForm").classList.remove("d
 $("chatForm").addEventListener("drop",e=>{e.preventDefault();$("chatForm").classList.remove("drag-active");addFiles(e.dataTransfer.files)});
 input.addEventListener("input",()=>{input.style.height="auto";input.style.height=Math.min(input.scrollHeight,190)+"px"});
 input.addEventListener("keydown",e=>{if(e.key==="Enter"&&!e.shiftKey){e.preventDefault();$("chatForm").requestSubmit()}});
-$("newChatBtn").onclick=newChat;$("chatSearch").addEventListener("input",renderChats);
+$("newChatBtn").onclick=newChat;$("quickNewChatBtn").onclick=newChat;$("chatSearch").addEventListener("input",renderChats);
 const modeSelect=$("responseMode");if(modeSelect){modeSelect.value=localStorage.getItem(MODE_KEY)||"balanced";modeSelect.addEventListener("change",()=>localStorage.setItem(MODE_KEY,modeSelect.value))}
 document.querySelectorAll("[data-prompt]").forEach(b=>b.addEventListener("click",()=>{input.value=b.dataset.prompt;input.focus();input.dispatchEvent(new Event("input"))}));
 messages.addEventListener("click",e=>{
