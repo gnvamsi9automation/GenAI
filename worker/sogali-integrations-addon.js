@@ -103,8 +103,10 @@ async function handleSogaliIntegration(request, env) {
       "X-Subscription-Token": env.BRAVE_SEARCH_API_KEY
     }});
     const data = await result.json();
-    if (!result.ok) const braveError = data.error?.detail || data.error?.code || data.message || (typeof data.error === "string" ? data.error : "Unknown Brave Search API error");
-    return sogaliJson({ error: "Brave Search API (" + result.status + "): " + braveError, provider: "Brave Search", providerStatus: result.status, providerCode: data.error?.code || null }, result.status, origin);
+    if (!result.ok) {
+      const braveError = data.error?.detail || data.error?.code || data.message || (typeof data.error === "string" ? data.error : "Unknown Brave Search API error");
+      return sogaliJson({ error: "Brave Search API (" + result.status + "): " + braveError, provider: "Brave Search", providerStatus: result.status, providerCode: data.error?.code || null }, result.status, origin);
+    }
     return sogaliJson({ web: { results: data.web?.results || [] }, query: data.query || {}, provider: "Brave Search" }, 200, origin);
   }
 
