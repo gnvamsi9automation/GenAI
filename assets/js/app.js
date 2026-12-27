@@ -1,7 +1,7 @@
 (() => {
 "use strict";
 const $=id=>document.getElementById(id);
-const STORE="genai_chats_v3",OLD="genai_chats_v2";
+const STORE="genai_chats_v3",OLD="genai_chats_v2",MODE_KEY="sogali_response_mode";
 const root=document.documentElement,input=$("promptInput"),messages=$("messages");
 let chats=readChats(),activeId=chats[0]?.id||null,busy=false,aborter=null,queued=[],toastTimer;
 const cfg=()=>({url:sessionStorage.getItem("genai_worker_url")||"",password:sessionStorage.getItem("genai_app_password")||""});
@@ -26,9 +26,10 @@ function renderMessage(m,i){
  const user=m.role==="user",row=document.createElement("article");row.className="message-row "+(user?"user-row":"assistant-row");
  const av=document.createElement("div");av.className="message-avatar "+(user?"user-avatar":"ai-avatar");av.textContent=user?"Y":"✳";
  const body=document.createElement("div");body.className="message-body";
- const meta=document.createElement("div");meta.className="message-meta";const name=document.createElement("b");name.textContent=user?"You":"GenAI";const time=document.createElement("span");time.textContent=new Date(m.createdAt||Date.now()).toLocaleTimeString([],{hour:"2-digit",minute:"2-digit"});meta.append(name,time);
+ const meta=document.createElement("div");meta.className="message-meta";const name=document.createElement("b");name.textContent=user?"You":"Sogali AI";const time=document.createElement("span");time.textContent=new Date(m.createdAt||Date.now()).toLocaleTimeString([],{hour:"2-digit",minute:"2-digit"});meta.append(name,time);
  const bubble=document.createElement("div");bubble.className="message-content "+(user?"user-bubble":"assistant-bubble");bubble.innerHTML=markdown(m.content||"");
  body.append(meta,bubble);
+ if(!user&&m.metrics){const x=document.createElement("div");x.className="response-metrics";const seconds=(m.metrics.durationMs/1000).toFixed(2);const tokenLabel=m.metrics.exact?"tokens":"estimated tokens";x.textContent="Response "+seconds+"s  ·  Input "+m.metrics.inputTokens.toLocaleString()+"  ·  Output "+m.metrics.outputTokens.toLocaleString()+"  ·  Total "+m.metrics.totalTokens.toLocaleString()+" "+tokenLabel+"  ·  "+(m.metrics.mode||"Balanced");body.append(x)}
  if(m.files?.length){const f=document.createElement("div");f.className="message-files";m.files.forEach(n=>{const x=document.createElement("span");x.className="message-file";x.textContent="▤ "+n;f.append(x)});body.append(f)}
  const actions=document.createElement("div");actions.className="message-actions";
  actions.innerHTML='<button type="button" data-copy="'+i+'">▢ Copy</button>'+(user?'<button type="button" data-edit="'+i+'">✎ Edit</button>':'<button type="button" data-regenerate="'+i+'">↻ Regenerate</button>');
@@ -67,14 +68,28 @@ async function send(text,files=[],regenerate=false){
  if(regenerate){if(c.messages.at(-1)?.role==="assistant")c.messages.pop()}
  else{c.messages.push({role:"user",content:text,files:files.map(f=>f.name),imageData:files.filter(f=>f.dataUrl).map(f=>f.dataUrl),createdAt:Date.now()});if(c.title==="New conversation")c.title=(text||files[0]?.name||"New conversation").replace(/\s+/g," ").slice(0,48)}
  persist();render();busy=true;const btn=$("sendBtn");btn.innerHTML="<span>■</span>";btn.title="Stop generation";btn.disabled=false;
- const pending=document.createElement("div");pending.className="thinking-row";pending.innerHTML='<div class="thinking-mark">✳</div><div><b>GenAI is thinking</b><div class="thinking-dots"><i></i><i></i><i></i></div></div>';messages.append(pending);
+ const pending=document.createElement("div");pending.className="thinking-row";pending.innerHTML='<div class="thinking-mark">✳</div><div><b>Sogali AI is thinking</b><div class="thinking-dots"><i></i><i></i><i></i></div></div>';messages.append(pending);
  try{
   aborter=new AbortController();
-  const history=c.messages.map(m=>m.role==="user"&&m.imageData?.length?{role:"user",content:[{type:"text",text:m.content},...m.imageData.map(url=>({type:"image_url",image_url:{url}}))]}:{role:m.role,content:m.content});
-  const result=await worker("/api/chat",{model:"qwen3.5:4b",messages:history,temperature:0.7,stream:false},aborter.signal);
+  const mode=$("responseMode")?.value||localStorage.getItem(MODE_KEY)||"balanced";
+  const modeConfig={
+   quick:{reasoning_effort:"none",max_tokens:512,temperature:0.25,label:"Quick"},
+   balanced:{reasoning_effort:"medium",max_tokens:1024,temperature:0.45,label:"Balanced"},
+   deep:{reasoning_effort:"high",max_tokens:2048,temperature:0.4,label:"Deep thinking"}
+  }[mode]||{reasoning_effort:"medium",max_tokens:1024,temperature:0.45,label:"Balanced"};
+  // Only this conversation's messages are sent. Other chats are never included.
+  const history=[{role:"system",content:"You are Sogali AI. Maintain continuity using the conversation messages below. Resolve follow-up references using earlier messages in this same conversation. Do not assume information from other chats. If context is missing, ask a concise clarifying question."},...c.messages.map(m=>m.role==="user"&&m.imageData?.length?{role:"user",content:[{type:"text",text:m.content},...m.imageData.map(url=>({type:"image_url",image_url:{url}}))]}:{role:m.role,content:m.content})];
+  const started=performance.now();
+  const result=await worker("/api/chat",{model:"qwen3.5:4b",messages:history,temperature:modeConfig.temperature,max_tokens:modeConfig.max_tokens,reasoning_effort:modeConfig.reasoning_effort,stream:false},aborter.signal);
+  const elapsed=Math.round(performance.now()-started);
   const answer=result.choices?.[0]?.message?.content;
   if(typeof answer!=="string"||!answer.trim())throw Error("The model returned an empty response.");
-  c.messages.push({role:"assistant",content:answer,createdAt:Date.now()});
+  const usage=result.usage||{};
+  const estimateTokens=value=>Math.max(1,Math.ceil((typeof value==="string"?value:JSON.stringify(value)).length/4));
+  const inputEstimate=estimateTokens(history.map(m=>typeof m.content==="string"?m.content:JSON.stringify(m.content)).join("\n"));
+  const inputTokens=Number.isFinite(usage.prompt_tokens)?usage.prompt_tokens:inputEstimate;
+  const outputTokens=Number.isFinite(usage.completion_tokens)?usage.completion_tokens:estimateTokens(answer);
+  c.messages.push({role:"assistant",content:answer,createdAt:Date.now(),metrics:{durationMs:elapsed,inputTokens,outputTokens,totalTokens:Number.isFinite(usage.total_tokens)?usage.total_tokens:inputTokens+outputTokens,exact:Number.isFinite(usage.prompt_tokens)&&Number.isFinite(usage.completion_tokens),mode:modeConfig.label}});
  }catch(e){c.messages.push({role:"assistant",content:e.name==="AbortError"?"_Generation stopped._":"**AI request failed**\n\n"+e.message,createdAt:Date.now()})}
  finally{aborter=null;busy=false;persist();btn.innerHTML="<span>↑</span>";btn.title="Send message";render();input.focus()}
 }
@@ -91,7 +106,7 @@ async function extract(file){
 }
 async function addFiles(list){for(const f of [...list]){try{const parsed=await extract(f);queued.push(parsed);toast("File ready: "+f.name)}catch(e){toast("Upload failed: "+e.message)}}attachmentTray()}
 function download(name,data,type){const a=document.createElement("a"),url=URL.createObjectURL(new Blob([data],{type}));a.href=url;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)}
-function exportChat(c){if(!c)return toast("No conversation selected.");const text="# "+c.title+"\n\n"+c.messages.map(m=>"## "+(m.role==="user"?"You":"GenAI")+"\n\n"+m.content).join("\n\n---\n\n");download((c.title||"conversation").replace(/[^a-z0-9-_]/gi,"-")+".md",text,"text/markdown")}
+function exportChat(c){if(!c)return toast("No conversation selected.");const text="# "+c.title+"\n\n"+c.messages.map(m=>"## "+(m.role==="user"?"You":"Sogali AI")+"\n\n"+m.content).join("\n\n---\n\n");download((c.title||"conversation").replace(/[^a-z0-9-_]/gi,"-")+".md",text,"text/markdown")}
 $("chatForm").addEventListener("submit",e=>{e.preventDefault();if(busy){aborter?.abort();return}const text=input.value.trim();if(!text&&!queued.length)return;const files=queued.splice(0);attachmentTray();const extracted=files.filter(f=>f.extracted).map(f=>"\n\n[Document: "+f.name+"]\n"+f.extracted).join("");const imgs=files.filter(f=>f.dataUrl);const prompt=(text||"Please analyse the attached files.")+extracted+(imgs.length?"\n\nPlease inspect the attached image(s): "+imgs.map(f=>f.name).join(", "):"");input.value="";input.style.height="auto";send(prompt,files)});
 $("attachBtn").addEventListener("click",()=>$("fileInput").click());
 $("fileInput").addEventListener("change",e=>{addFiles(e.target.files);e.target.value=""});
@@ -101,6 +116,7 @@ $("chatForm").addEventListener("drop",e=>{e.preventDefault();$("chatForm").class
 input.addEventListener("input",()=>{input.style.height="auto";input.style.height=Math.min(input.scrollHeight,190)+"px"});
 input.addEventListener("keydown",e=>{if(e.key==="Enter"&&!e.shiftKey){e.preventDefault();$("chatForm").requestSubmit()}});
 $("newChatBtn").onclick=newChat;$("chatSearch").addEventListener("input",renderChats);
+const modeSelect=$("responseMode");if(modeSelect){modeSelect.value=localStorage.getItem(MODE_KEY)||"balanced";modeSelect.addEventListener("change",()=>localStorage.setItem(MODE_KEY,modeSelect.value))}
 document.querySelectorAll("[data-prompt]").forEach(b=>b.addEventListener("click",()=>{input.value=b.dataset.prompt;input.focus();input.dispatchEvent(new Event("input"))}));
 messages.addEventListener("click",e=>{
  const b=e.target.closest("button");if(!b)return;const c=current();if(!c)return;
