@@ -145,7 +145,7 @@
       chat.messages.push({role:"user", content:text.trim(), files:attachments.map(a=>a.name), imageData:attachments.filter(a=>a.dataUrl).map(a=>a.dataUrl), createdAt:Date.now()});
       if (chat.title === "New conversation") chat.title = text.trim().replace(/\s+/g, " ").slice(0, 42);
     }
-    persist(); render(); busy = true; $("sendBtn").disabled = true;
+    persist(); render(); busy = true; $("sendBtn").disabled = false; $("sendBtn").innerHTML = "<span>■</span>"; $("sendBtn").title = "Stop generating";
     const pending = document.createElement("div"); pending.className = "thinking-row";
     pending.innerHTML = '<div class="thinking-mark">✳</div><div><b>GenAI is thinking</b><div class="thinking-dots"><i></i><i></i><i></i></div></div>';
     messagesEl.appendChild(pending); $("conversation").scrollTop = $("conversation").scrollHeight;
@@ -158,7 +158,7 @@
     } catch (error) {
       chat.messages.push({role:"assistant", content:"**I couldn't reach your AI server.**\n\n" + error.message + "\n\nCheck that your Colab runtime, Ollama, FastAPI gateway and Cloudflare tunnel are running.", createdAt:Date.now()});
     } finally {
-      abortController=null; persist(); busy = false; $("sendBtn").disabled = false; render(); input.focus();
+      abortController=null; persist(); busy = false; $("sendBtn").disabled = false; $("sendBtn").innerHTML = "<span>↑</span>"; $("sendBtn").title = "Send message"; render(); input.focus();
     }
   }
   function download(name, content, type) {
