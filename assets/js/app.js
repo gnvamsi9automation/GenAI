@@ -156,7 +156,8 @@
       if (typeof answer !== "string" || !answer.trim()) throw new Error("The model returned an empty response.");
       chat.messages.push({role:"assistant", content:answer, createdAt:Date.now()});
     } catch (error) {
-      chat.messages.push({role:"assistant", content:"**I couldn't reach your AI server.**\n\n" + error.message + "\n\nCheck that your Colab runtime, Ollama, FastAPI gateway and Cloudflare tunnel are running.", createdAt:Date.now()});
+      if (error.name === "AbortError") chat.messages.push({role:"assistant",content:"_Generation stopped._",createdAt:Date.now()});
+      else chat.messages.push({role:"assistant",content:"**I could not reach your AI server.**\n\n"+error.message+"\n\nCheck that your Colab runtime, Ollama, FastAPI gateway and Cloudflare tunnel are running.",createdAt:Date.now()});
     } finally {
       abortController=null; persist(); busy = false; $("sendBtn").disabled = false; $("sendBtn").innerHTML = "<span>↑</span>"; $("sendBtn").title = "Send message"; render(); input.focus();
     }
