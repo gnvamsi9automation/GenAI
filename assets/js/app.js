@@ -173,7 +173,31 @@
     showToast("Conversation exported.");
   }
 
-  $("chatForm").addEventListener("submit", e => { e.preventDefault(); const text = input.value; if (!text.trim() || busy) return; input.value = ""; input.style.height = "auto"; sendMessage(text, false); });
+
+  function renderAttachmentTray() {
+    const tray=$("attachmentTray"); if(!tray)return;
+    tray.replaceChildren();tray.classList.toggle("hidden",!queuedAttachments.length);
+    queuedAttachments.forEach((f,i)=>{const chip=document.createElement("span");chip.className="attachment-chip";chip.textContent=(f.dataUrl?"▧ ":"▤ ")+f.name;const x=document.createElement("button");x.type="button";x.textContent="×";x.onclick=()=>{queuedAttachments.splice(i,1);renderAttachmentTray()};chip.appendChild(x);tray.appendChild(chip)});
+  }
+  async function extractFile(file) {
+    const ext=file.name.split(".").pop().toLowerCase();
+    if(file.size>12*1024*1024)throw new Error(file.name+" exceeds 12 MB.");
+    if(file.type.startsWith("image/")||["png","jpg","jpeg","webp"].includes(ext)){if(file.size>5*1024*1024)throw new Error("Images must be 5 MB or smaller.");return{name:file.name,size:file.size,dataUrl:await new Promise((ok,no)=>{const r=new FileReader();r.onload=()=>ok(r.result);r.onerror=no;r.readAsDataURL(file)})}}
+    if(ext==="pdf"){if(!window.pdfjsLib)throw new Error("PDF reader is loading; refresh and retry.");pdfjsLib.GlobalWorkerOptions.workerSrc="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js";const pdf=await pdfjsLib.getDocument({data:await file.arrayBuffer()}).promise;let out="";for(let p=1;p<=Math.min(pdf.numPages,40);p++){const page=await pdf.getPage(p);const c=await page.getTextContent();out+="\n"+c.items.map(x=>x.str).join(" ")}return{name:file.name,size:file.size,extracted:out.slice(0,60000)}}
+    if(ext==="docx"){if(!window.mammoth)throw new Error("Word reader is loading.");const r=await mammoth.extractRawText({arrayBuffer:await file.arrayBuffer()});return{name:file.name,size:file.size,extracted:r.value.slice(0,60000)}}
+    if(["xlsx","xls"].includes(ext)){if(!window.XLSX)throw new Error("Excel reader is loading.");const wb=XLSX.read(await file.arrayBuffer(),{type:"array"});let out="";wb.SheetNames.slice(0,8).forEach(n=>out+="\n## "+n+"\n"+XLSX.utils.sheet_to_csv(wb.Sheets[n]).slice(0,20000));return{name:file.name,size:file.size,extracted:out.slice(0,60000)}}
+    if(["txt","md","csv","json","xml","html","css","js","py","sql","log"].includes(ext)||file.type.startsWith("text/"))return{name:file.name,size:file.size,extracted:(await file.text()).slice(0,60000)};
+    throw new Error("Unsupported file type: "+file.name);
+  }
+  $("attachBtn").addEventListener("click",()=>$("fileInput").click());
+  $("fileInput").addEventListener("change",async e=>{for(const f of [...e.target.files]){try{queuedAttachments.push(await extractFile(f));showToast("Added "+f.name)}catch(err){showToast(err.message)}}e.target.value="";renderAttachmentTray();input.focus()});
+  const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
+  $("voiceBtn").addEventListener("click",()=>{if(!SR){showToast("Voice input needs Chrome or Edge.");return}const rec=new SR();rec.lang=navigator.language||"en-IN";rec.interimResults=true;rec.onresult=e=>{let t="";for(let i=e.resultIndex;i<e.results.length;i++)t+=e.results[i][0].transcript;input.value=t;input.dispatchEvent(new Event("input"))};rec.onerror=e=>showToast("Voice input: "+e.error);rec.onend=()=>{$("voiceBtn").classList.remove("recording");$("voiceBtn").textContent="♩ Voice"};$("voiceBtn").classList.add("recording");$("voiceBtn").textContent="● Listening…";rec.start()});
+  $("chatForm").addEventListener("dragover",e=>{e.preventDefault();$("chatForm").classList.add("drag-active")});
+  $("chatForm").addEventListener("dragleave",()=>$("chatForm").classList.remove("drag-active"));
+  $("chatForm").addEventListener("drop",async e=>{e.preventDefault();$("chatForm").classList.remove("drag-active");for(const f of [...e.dataTransfer.files]){try{queuedAttachments.push(await extractFile(f))}catch(err){showToast(err.message)}}renderAttachmentTray()});
+
+  $("chatForm").addEventListener("submit", e => { e.preventDefault(); if(busy){abortController?.abort();return;} const text=input.value.trim();if(!text&&!queuedAttachments.length)return;const files=queuedAttachments;queuedAttachments=[];renderAttachmentTray();const context=files.filter(f=>f.extracted).map(f=>"\n\n[Attached file: "+f.name+"]\n"+f.extracted).join("");const images=files.filter(f=>f.dataUrl);const message=(text||"Please analyse the attached file(s).")+context+(images.length?"\n\n[Image attachment(s): "+images.map(f=>f.name).join(", ")+"]":"");input.value="";input.style.height="auto";sendMessage(message,false,files); });
   input.addEventListener("keydown", e => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); $("chatForm").requestSubmit(); } });
   input.addEventListener("input", () => { input.style.height = "auto"; input.style.height = Math.min(input.scrollHeight, 190) + "px"; });
   $("newChatBtn").addEventListener("click", createChat);
