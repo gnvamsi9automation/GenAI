@@ -1,67 +1,73 @@
 <!doctype html>
 <html lang="en">
 <head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width,initial-scale=1">
-  <meta name="theme-color" content="#101114">
-  <meta name="description" content="A personal AI assistant powered by your own Ollama model.">
-  <title>GenAI — Your Personal AI</title>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="theme-color" content="#111116">
+  <meta name="description" content="GenAI — a personal AI workspace powered by your own Ollama model.">
+  <title>GenAI — Personal AI Workspace</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Manrope:wght@500;600;700;800&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="assets/css/style.css">
 </head>
 <body>
-  <div class="app-shell">
-    <aside class="sidebar" id="sidebar">
-      <div class="brand"><div class="brand-mark">G</div><div><strong>GenAI</strong><small>Your personal AI</small></div></div>
-      <button class="new-chat" id="newChatBtn"><span>＋</span> New chat</button>
-      <div class="side-label">YOUR CHATS</div>
-      <div class="chat-list" id="chatList"></div>
-      <div class="sidebar-bottom">
-        <button class="side-action" id="settingsBtn">⚙ <span>Settings & connection</span></button>
-        <button class="side-action" id="themeBtn">◐ <span>Toggle appearance</span></button>
-        <div class="user-chip"><div class="avatar">Y</div><div><b>My workspace</b><small>Private on this device</small></div></div>
-      </div>
-    </aside>
-    <main class="main">
-      <header class="topbar">
-        <button class="icon-btn mobile-menu" id="menuBtn" aria-label="Open menu">☰</button>
-        <div class="top-title">GenAI <span class="model-pill" id="modelPill">Ollama</span></div>
-        <div class="top-actions"><button class="icon-btn" id="exportBtn" title="Export chat">⇩</button><button class="icon-btn" id="clearBtn" title="Clear current chat">⌫</button></div>
-      </header>
-      <section class="conversation" id="conversation">
-        <div class="welcome" id="welcome">
-          <div class="welcome-orb">✳</div>
-          <h1>What can I help with?</h1>
-          <p>Your own AI assistant, powered by your Ollama model.</p>
-          <div class="suggestions">
-            <button class="suggestion" data-prompt="Explain a difficult topic in simple words."><b>▤</b><span>Explain something</span><small>Make complex ideas simple</small></button>
-            <button class="suggestion" data-prompt="Help me write a professional email."><b>✎</b><span>Write something</span><small>Emails, notes and drafts</small></button>
-            <button class="suggestion" data-prompt="Help me analyse this problem step by step."><b>⌁</b><span>Analyse a problem</span><small>Think through a challenge</small></button>
-            <button class="suggestion" data-prompt="Give me practical ideas for a small project."><b>✧</b><span>Brainstorm ideas</span><small>Explore useful possibilities</small></button>
-          </div>
+<div class="app" id="app">
+  <aside class="sidebar" id="sidebar">
+    <div class="brand-row"><div class="brand-icon">✳</div><div class="brand-copy"><b>GenAI</b><span>PERSONAL WORKSPACE</span></div><button class="icon-button sidebar-close" id="sidebarClose" title="Close sidebar">×</button></div>
+    <button class="new-chat-button" id="newChatBtn"><span class="plus">＋</span> New conversation <kbd>⌘ K</kbd></button>
+    <div class="sidebar-search"><span>⌕</span><input id="chatSearch" type="search" placeholder="Search conversations..." aria-label="Search conversations"><kbd>/</kbd></div>
+    <div class="history-heading"><span>RECENT</span><button id="exportAllBtn" class="text-button" title="Export all conversations">Export all</button></div>
+    <div class="chat-list" id="chatList"></div>
+    <div class="sidebar-footer">
+      <button class="sidebar-link" id="settingsBtn"><span class="nav-icon">⚙</span> Settings & connection <span class="nav-chevron">›</span></button>
+      <button class="sidebar-link" id="themeBtn"><span class="nav-icon">◐</span> Appearance <span class="nav-chevron">›</span></button>
+      <div class="workspace-card"><div class="workspace-avatar">G</div><div class="workspace-meta"><b>My workspace</b><span>Chats saved on this device</span></div><span class="online-dot"></span></div>
+    </div>
+  </aside>
+  <main class="main-panel">
+    <header class="topbar">
+      <div class="topbar-left"><button class="icon-button mobile-menu" id="menuBtn" aria-label="Open menu">☰</button><div class="page-label">Workspace <span>/</span> <b id="currentTitle">New conversation</b></div></div>
+      <div class="topbar-right"><div class="model-indicator"><i></i><span id="modelPill">Ollama · ready to connect</span></div><button class="icon-button" id="exportBtn" title="Export this conversation">⇩</button><button class="icon-button" id="clearBtn" title="Clear conversation">⌫</button></div>
+    </header>
+    <section class="conversation" id="conversation">
+      <div class="welcome" id="welcome">
+        <div class="welcome-symbol"><span>✳</span></div>
+        <div class="eyebrow">YOUR OWN AI. YOUR OWN WORKSPACE.</div>
+        <h1>Ideas start<br><em>with a question.</em></h1>
+        <p class="welcome-subtitle">A quieter space to think, create, learn and get things done.</p>
+        <div class="prompt-grid">
+          <button class="prompt-card" data-prompt="Explain a complex topic in simple words, with a practical example."><span class="prompt-icon purple">◈</span><b>Learn something</b><small>Break down complex ideas</small><span class="card-arrow">↗</span></button>
+          <button class="prompt-card" data-prompt="Help me write a clear, polished and professional email."><span class="prompt-icon blue">✎</span><b>Write with clarity</b><small>Emails, drafts and documents</small><span class="card-arrow">↗</span></button>
+          <button class="prompt-card" data-prompt="Help me analyse a problem step by step and suggest practical solutions."><span class="prompt-icon amber">⌁</span><b>Think it through</b><small>Analyse and solve problems</small><span class="card-arrow">↗</span></button>
+          <button class="prompt-card" data-prompt="Brainstorm five creative and practical ideas for a project."><span class="prompt-icon green">✧</span><b>Explore ideas</b><small>Turn a thought into a plan</small><span class="card-arrow">↗</span></button>
         </div>
-        <div class="messages" id="messages"></div>
-      </section>
-      <footer class="composer-area">
-        <form class="composer" id="chatForm">
-          <textarea id="promptInput" rows="1" placeholder="Message GenAI..." aria-label="Message GenAI"></textarea>
-          <div class="composer-bottom"><span class="composer-hint">Enter to send · Shift + Enter for a new line</span><button class="send-btn" id="sendBtn" type="submit" aria-label="Send message">↑</button></div>
-        </form>
-        <p class="disclaimer">GenAI can make mistakes. Check important information. Your chats are stored in this browser.</p>
-      </footer>
-    </main>
-  </div>
-  <div class="modal-backdrop hidden" id="settingsModal">
-    <section class="settings-modal">
-      <div class="modal-head"><div><h2>Settings & connection</h2><p>Connect this website to your Ollama gateway.</p></div><button class="icon-btn" id="closeSettings">×</button></div>
-      <label for="workerUrl">Worker API URL</label><input id="workerUrl" type="url" placeholder="https://your-worker.workers.dev">
-      <label for="appPassword">Workspace password</label><input id="appPassword" type="password" placeholder="The password configured in your Worker">
-      <p class="field-help">These settings are saved only in this browser session. Never enter your Ollama API key here.</p>
-      <div class="modal-actions"><button class="secondary-btn" id="testConnection">Test connection</button><button class="primary-btn" id="saveSettings">Save settings</button></div>
-      <div class="connection-status" id="connectionStatus">Not connected yet.</div>
-      <div class="divider"></div>
-      <p class="field-help">Your chat history stays in this browser. Clearing browser site data may remove it. The AI model runs on your own Ollama server.</p>
+        <div class="welcome-foot"><span class="sparkle">✦</span> Powered by your own Ollama model</div>
+      </div>
+      <div class="messages" id="messages" aria-live="polite"></div>
+      <div id="scrollAnchor"></div>
     </section>
-  </div>
-  <script src="assets/js/app.js"></script>
+    <footer class="composer-area">
+      <form class="composer" id="chatForm">
+        <textarea id="promptInput" rows="1" placeholder="Message GenAI..." aria-label="Message GenAI"></textarea>
+        <div class="composer-toolbar"><div class="composer-tools"><span class="secure-note"><span>♧</span> Your private workspace</span><span class="keyboard-note">Enter to send · Shift + Enter for a new line</span></div><button class="send-button" id="sendBtn" type="submit" aria-label="Send message"><span>↑</span></button></div>
+      </form>
+      <div class="footer-note">GenAI can make mistakes. Verify important information before relying on it.</div>
+    </footer>
+  </main>
+</div>
+<div class="modal-backdrop hidden" id="settingsModal" role="dialog" aria-modal="true" aria-labelledby="settingsTitle">
+  <section class="settings-panel">
+    <div class="modal-heading"><div><div class="modal-kicker">WORKSPACE CONFIGURATION</div><h2 id="settingsTitle">Settings & connection</h2><p>Connect your interface to your own Ollama server.</p></div><button class="icon-button" id="closeSettings" aria-label="Close settings">×</button></div>
+    <label for="workerUrl">Cloudflare Worker URL</label><input id="workerUrl" type="url" placeholder="https://your-worker.workers.dev" autocomplete="url">
+    <label for="appPassword">Workspace password</label><input id="appPassword" type="password" placeholder="Enter your Worker APP_PASSWORD" autocomplete="current-password">
+    <p class="helper-text">Your Ollama API key belongs in Cloudflare Worker Secrets — never in this website or GitHub. The workspace password is kept in this browser session.</p>
+    <div class="modal-actions"><button class="secondary-button" id="testConnection">Test connection</button><button class="primary-button" id="saveSettings">Save settings</button></div>
+    <div class="connection-status" id="connectionStatus">Not connected. Add your Worker details to begin.</div>
+    <div class="settings-divider"></div>
+    <div class="settings-info"><b>Chat storage</b><span>Conversations are saved locally in this browser. They do not automatically sync to other devices.</span></div>
+  </section>
+</div>
+<div class="toast" id="toast" role="status"></div>
+<script src="assets/js/app.js"></script>
 </body>
 </html>
