@@ -27,3 +27,12 @@
 
 /* Gmail integration is intentionally paused. */
 .gmail-search-toggle,.connected-apps{display:none!important}
+
+
+/* Sogali AI live search and response progress */
+.thinking-copy{display:flex;flex-direction:column;align-items:flex-start;gap:3px;min-width:0;max-width:100%}
+.thinking-title,.streaming-status{color:var(--text);font-size:11px;font-weight:700;line-height:1.4}
+.thinking-detail{color:var(--muted);font-size:10px;line-height:1.5;overflow-wrap:anywhere}
+.streaming-answer{align-items:flex-start}
+.streaming-text{margin-top:5px;color:var(--text);font-size:13px;line-height:1.8;white-space:pre-wrap;overflow-wrap:anywhere}
+.thinking-dots.received-first-token{display:none}
