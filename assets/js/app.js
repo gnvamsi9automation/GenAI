@@ -65,6 +65,19 @@ async function worker(path,body,signal){
  const raw=await res.text();let data;try{data=raw?JSON.parse(raw):{}}catch{throw Error("Worker returned non-JSON (HTTP "+res.status+"): "+raw.slice(0,300));}
  if(!res.ok){const detail=typeof data.error==="string"?data.error:(data.error?.detail||data.error?.message||data.error?.code)||data.message||data.detail||"Request failed";throw Error("HTTP "+res.status+" — "+detail)}return data;
 }
+async function workerStream(path,body,signal){
+ const settings=cfg();if(!settings.url||!settings.password)throw Error("Open Settings & connection and save your Worker URL and workspace password.");
+ const origin=new URL(settings.url).origin;
+ const res=await fetch(origin+path,{method:"POST",mode:"cors",credentials:"omit",cache:"no-store",headers:{"Accept":"text/event-stream, application/json","Content-Type":"application/json","X-App-Password":settings.password},body:JSON.stringify(body),signal});
+ if(!res.ok){const raw=await res.text();let data={};try{data=JSON.parse(raw)}catch{};throw Error("HTTP "+res.status+" — "+(data.error||data.detail||raw.slice(0,400)||"Request failed"))}
+ return res;
+}
+function collectSearchResults(data){
+ const candidates=[data?.web?.results,data?.results,data?.data?.web?.results,data?.data?.results,data?.data,data?.organic_results,data?.webpages?.items];
+ for(const list of candidates){if(Array.isArray(list)&&list.length)return list.map(x=>({title:x.title||x.name||"Web result",url:x.url||x.link||x.href||"",description:x.description||x.snippet||x.content||x.summary||""})).filter(x=>/^https?:\/\//i.test(x.url))}
+ return [];
+}
+
 async function send(text,files=[],regenerate=false){
  if(busy)return;if(!current())newChat();const c=current();
  if(regenerate){if(c.messages.at(-1)?.role==="assistant")c.messages.pop()}
@@ -84,19 +97,31 @@ async function send(text,files=[],regenerate=false){
   if(webSearchEnabled){
    const query=[...c.messages].reverse().find(m=>m.role==="user")?.content||"";
    const searchData=await worker("/api/search",{q:query,country:"IN",search_lang:"en",count:8},aborter.signal);
-   const results=searchData.web?.results||searchData.results||searchData.data?.web?.results||[];
-   webSources=results.slice(0,8).map(x=>({title:x.title||"Web result",url:x.url||"",description:x.description||x.snippet||""})).filter(x=>/^https?:\/\//i.test(x.url));
-   if(!webSources.length)throw Error("Web search returned no results. Confirm the LangSearch API key is active and the /api/search route is deployed on genai-api.");
+   webSources=collectSearchResults(searchData).slice(0,8);
+   if(!webSources.length)throw Error("Web search service responded, but no usable links were found. Check the LangSearch key and the /api/search response in the Cloudflare Worker.");
    webContext="\n\nLIVE WEB SEARCH RESULTS (use these sources, distinguish facts from inference, and include clickable Markdown links):\n"+webSources.map((x,i)=>"["+(i+1)+"] "+x.title+"\nURL: "+x.url+"\n"+x.description).join("\n\n");
   }
   // Only this conversation's messages are sent. Other chats are never included.
   const history=[{role:"system",content:"You are Sogali AI. Maintain continuity using the conversation messages below. Resolve follow-up references using earlier messages in this same conversation. Do not assume information from other chats. If context is missing, ask a concise clarifying question. When live web search results are supplied, ground current claims in them and cite sources using Markdown links."+webContext},...c.messages.map(m=>m.role==="user"&&m.imageData?.length?{role:"user",content:[{type:"text",text:m.content},...m.imageData.map(url=>({type:"image_url",image_url:{url}}))]}:{role:m.role,content:m.content})];
   const started=performance.now();
-  const result=await worker("/api/chat",{model:"qwen3.5:4b",messages:history,temperature:modeConfig.temperature,max_tokens:modeConfig.max_tokens,reasoning_effort:modeConfig.reasoning_effort,stream:false},aborter.signal);
+  const live=document.createElement("div");live.className="thinking-row streaming-answer";live.innerHTML='<div class="thinking-mark">✳</div><div class="streaming-text" aria-live="polite"></div>';pending.replaceWith(live);
+  const liveText=live.querySelector(".streaming-text");let answer="",usage={};
+  const response=await workerStream("/api/chat",{model:"qwen3.5:4b",messages:history,temperature:modeConfig.temperature,max_tokens:modeConfig.max_tokens,reasoning_effort:modeConfig.reasoning_effort,stream:true,keep_alive:"30m"},aborter.signal);
+  if(!response.body)throw Error("The gateway did not provide a response stream. Check that the Ollama endpoint supports streaming.");
+  const reader=response.body.getReader(),decoder=new TextDecoder();let buffer="";
+  const consumeLine=line=>{
+   if(!line.startsWith("data:"))return;
+   const payload=line.slice(5).trim();if(!payload||payload==="[DONE]")return;
+   let chunk;try{chunk=JSON.parse(payload)}catch{return}
+   if(chunk.error)throw Error(typeof chunk.error==="string"?chunk.error:JSON.stringify(chunk.error));
+   if(chunk.usage)usage=chunk.usage;
+   const delta=chunk.choices?.[0]?.delta?.content??chunk.choices?.[0]?.message?.content??"";
+   if(typeof delta==="string"&&delta){answer+=delta;liveText.textContent=answer;messages.scrollTop=messages.scrollHeight}
+  };
+  while(true){const part=await reader.read();if(part.done)break;buffer+=decoder.decode(part.value,{stream:true});const lines=buffer.split(/\r?\n/);buffer=lines.pop()||"";for(const line of lines)consumeLine(line)}
+  buffer+=decoder.decode();if(buffer.trim())consumeLine(buffer.trim());
   const elapsed=Math.round(performance.now()-started);
-  const answer=result.choices?.[0]?.message?.content;
-  if(typeof answer!=="string"||!answer.trim())throw Error("The model returned an empty response.");
-  const usage=result.usage||{};
+  if(!answer.trim())throw Error("The model returned an empty response. Check Colab logs and confirm Ollama is serving qwen3.5:4b.");
   const estimateTokens=value=>Math.max(1,Math.ceil((typeof value==="string"?value:JSON.stringify(value)).length/4));
   const inputEstimate=estimateTokens(history.map(m=>typeof m.content==="string"?m.content:JSON.stringify(m.content)).join("\n"));
   const inputTokens=Number.isFinite(usage.prompt_tokens)?usage.prompt_tokens:inputEstimate;
