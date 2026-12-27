@@ -168,13 +168,7 @@ async function send(text,files=[],regenerate=false){
   const response=await workerStream("/api/chat",{model:"qwen3.5:4b",messages:history,temperature:modeConfig.temperature,max_tokens:modeConfig.max_tokens,reasoning_effort:modeConfig.reasoning_effort,stream:true,keep_alive:"30m"},aborter.signal);
   if(!response.body)throw Error("The gateway did not provide a response stream. Check that the Ollama endpoint supports streaming.");
   const contentType=(response.headers.get("Content-Type")||"").toLowerCase();
-  const appendAnswer=value=>{
-   if(typeof value==="string"&&value){
-    answer+=value;
-    liveText.textContent=answer;
-    messages.scrollTop=messages.scrollHeight;
-   }
-  };
+
   const readCompletionObject=chunk=>{
    if(!chunk||typeof chunk!=="object")return;
    if(chunk.error)throw Error(typeof chunk.error==="string"?chunk.error:JSON.stringify(chunk.error));
