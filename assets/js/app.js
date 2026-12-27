@@ -142,7 +142,8 @@ messages.addEventListener("click",e=>{
 $("settingsBtn").onclick=()=>{$("workerUrl").value=cfg().url;$("appPassword").value=cfg().password;$("settingsModal").classList.remove("hidden")};
 $("closeSettings").onclick=()=>$("settingsModal").classList.add("hidden");
 $("settingsModal").addEventListener("click",e=>{if(e.target===$("settingsModal"))$("settingsModal").classList.add("hidden")});
-$("saveSettings").onclick=()=>{const url=$("workerUrl").value.trim(),pw=$("appPassword").value;let apiOrigin="";try{const parsed=new URL(url);if(parsed.protocol==="https:")apiOrigin=parsed.origin}catch{}if(!apiOrigin||!pw){$("connectionStatus").textContent="Enter a valid HTTPS Worker URL and workspace password.";$("connectionStatus").className="connection-status error";return}sessionStorage.setItem("genai_worker_url",apiOrigin);sessionStorage.setItem("genai_app_password",pw);$("workerUrl").value=apiOrigin;$("connectionStatus").tex$("testConnection").onclick=async()=>{
+$("saveSettings").onclick=()=>{const url=$("workerUrl").value.trim(),pw=$("appPassword").value;let apiOrigin="";try{const parsed=new URL(url);if(parsed.protocol==="https:")apiOrigin=parsed.origin}catch{}if(!apiOrigin||!pw){$("connectionStatus").textContent="Enter a valid HTTPS Worker URL and workspace password.";$("connectionStatus").className="connection-status error";return}sessionStorage.setItem("genai_worker_url",apiOrigin);sessionStorage.setItem("genai_app_password",pw);$("workerUrl").value=apiOrigin;$("connectionStatus").textContent="Saved Worker address: "+apiOrigin;$("connectionStatus").className="connection-status success";toast("Settings saved.")};
+$("testConnection").onclick=async()=>{
  const s=$("connectionStatus");s.textContent="Checking connection…";s.className="connection-status";
  let endpoint="";
  try{
