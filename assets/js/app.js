@@ -73,7 +73,7 @@ async function workerStream(path,body,signal){
  return res;
 }
 function collectSearchResults(data){
- const candidates=[data?.web?.results,data?.results,data?.data?.web?.results,data?.data?.results,data?.data,data?.organic_results,data?.webpages?.items];
+ const candidates=[data?.web?.results,data?.results,data?.data?.web?.results,data?.data?.results,data?.data,data?.organic_results,data?.webpages?.items,data?.webpages,data?.data?.webpages];
  for(const list of candidates){if(Array.isArray(list)&&list.length)return list.map(x=>({title:x.title||x.name||"Web result",url:x.url||x.link||x.href||"",description:x.description||x.snippet||x.content||x.summary||""})).filter(x=>/^https?:\/\//i.test(x.url))}
  return [];
 }
@@ -88,9 +88,9 @@ async function send(text,files=[],regenerate=false){
   aborter=new AbortController();
   const mode=$("responseMode")?.value||localStorage.getItem(MODE_KEY)||"balanced";
   const modeConfig={
-   quick:{reasoning_effort:"none",max_tokens:512,temperature:0.25,label:"Quick"},
-   balanced:{reasoning_effort:"medium",max_tokens:1024,temperature:0.45,label:"Balanced"},
-   deep:{reasoning_effort:"high",max_tokens:2048,temperature:0.4,label:"Deep thinking"}
+   quick:{reasoning_effort:"none",max_tokens:256,temperature:0.25,label:"Quick"},
+   balanced:{reasoning_effort:"medium",max_tokens:512,temperature:0.45,label:"Balanced"},
+   deep:{reasoning_effort:"high",max_tokens:1024,temperature:0.4,label:"Deep thinking"}
   }[mode]||{reasoning_effort:"medium",max_tokens:1024,temperature:0.45,label:"Balanced"};
   // Optional live web search. Search runs through the protected API Worker; keys never enter the browser.
   let webContext="",webSources=[];
@@ -102,7 +102,7 @@ async function send(text,files=[],regenerate=false){
    webContext="\n\nLIVE WEB SEARCH RESULTS (use these sources, distinguish facts from inference, and include clickable Markdown links):\n"+webSources.map((x,i)=>"["+(i+1)+"] "+x.title+"\nURL: "+x.url+"\n"+x.description).join("\n\n");
   }
   // Only this conversation's messages are sent. Other chats are never included.
-  const history=[{role:"system",content:"You are Sogali AI. Maintain continuity using the conversation messages below. Resolve follow-up references using earlier messages in this same conversation. Do not assume information from other chats. If context is missing, ask a concise clarifying question. When live web search results are supplied, ground current claims in them and cite sources using Markdown links."+webContext},...c.messages.map(m=>m.role==="user"&&m.imageData?.length?{role:"user",content:[{type:"text",text:m.content},...m.imageData.map(url=>({type:"image_url",image_url:{url}}))]}:{role:m.role,content:m.content})];
+  const history=[{role:"system",content:"You are Sogali AI. Maintain continuity using the conversation messages below. Resolve follow-up references using earlier messages in this same conversation. Do not assume information from other chats. If context is missing, ask a concise clarifying question. When live web search results are supplied, ground current claims in them and cite sources using Markdown links."+webContext},...c.messages.slice(-12).map(m=>m.role==="user"&&m.imageData?.length?{role:"user",content:[{type:"text",text:m.content},...m.imageData.map(url=>({type:"image_url",image_url:{url}}))]}:{role:m.role,content:m.content})];
   const started=performance.now();
   const live=document.createElement("div");live.className="thinking-row streaming-answer";live.innerHTML='<div class="thinking-mark">✳</div><div class="streaming-text" aria-live="polite"></div>';pending.replaceWith(live);
   const liveText=live.querySelector(".streaming-text");let answer="",usage={};
