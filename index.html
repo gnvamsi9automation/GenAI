@@ -8,12 +8,12 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Manrope:wght@500;600;700;800&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="./assets/css/style.css?v=20261227-5">
+  <link rel="stylesheet" href="./assets/css/style.css?v=20261227-6">
 </head>
 <body>
 <div class="app" id="app">
   <aside class="sidebar" id="sidebar">
-    <div class="brand-row"><div class="brand-icon">✳</div><div class="brand-copy"><b>Sogali AI</b><span>PERSONAL WORKSPACE</span></div><button class="icon-button sidebar-close" id="sidebarClose" title="Close sidebar">×</button></div>
+    <div class="brand-row"><div class="brand-icon"><svg viewBox="0 0 48 48" aria-hidden="true" focusable="false"><path d="M10 15.5 24 7l14 8.5v17L24 41 10 32.5z" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linejoin="round"/><path d="m17 18 7-4 7 4-7 4-7-4Zm0 12 7-4 7 4-7 4-7-4Zm7-8v4" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg></div><div class="brand-copy"><b>Sogali AI</b><span>PERSONAL WORKSPACE</span></div><button class="icon-button sidebar-close" id="sidebarClose" title="Close sidebar">×</button></div>
     <button class="new-chat-button" id="newChatBtn"><span class="plus">＋</span> New conversation <kbd>⌘ K</kbd></button>
     <div class="sidebar-search"><span>⌕</span><input id="chatSearch" type="search" placeholder="Search conversations..." aria-label="Search conversations"><kbd>/</kbd></div>
     <div class="history-heading"><span>RECENT</span><button id="exportAllBtn" class="text-button" title="Export all conversations">Export all</button></div>
@@ -27,11 +27,11 @@
   <main class="main-panel">
     <header class="topbar">
       <div class="topbar-left"><button class="icon-button mobile-menu" id="menuBtn" aria-label="Open menu">☰</button><div class="page-label">Workspace <span>/</span> <b id="currentTitle">New conversation</b></div></div>
-      <div class="topbar-right"><div class="model-indicator"><i></i><span id="modelPill">Ollama · ready to connect</span></div><button class="icon-button" id="exportBtn" title="Export this conversation">⇩</button><button class="icon-button" id="clearBtn" title="Clear conversation">⌫</button></div>
+      <div class="topbar-right"><button class="top-new-chat" id="quickNewChatBtn" type="button" title="Start a new chat (Ctrl+K)"><span>＋</span><b>New chat</b></button><div class="model-indicator"><i></i><span id="modelPill">Ollama · ready to connect</span></div><button class="icon-button" id="exportBtn" title="Export this conversation">⇩</button><button class="icon-button" id="clearBtn" title="Clear conversation">⌫</button></div>
     </header>
     <section class="conversation" id="conversation">
       <div class="welcome" id="welcome">
-        <div class="welcome-symbol"><span>✳</span></div>
+        <div class="welcome-symbol"><svg viewBox="0 0 48 48" aria-hidden="true" focusable="false"><path d="M10 15.5 24 7l14 8.5v17L24 41 10 32.5z" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linejoin="round"/><path d="m17 18 7-4 7 4-7 4-7-4Zm0 12 7-4 7 4-7 4-7-4Zm7-8v4" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg></div>
         <div class="eyebrow">YOUR OWN AI. YOUR OWN WORKSPACE.</div>
         <h1>Ideas start<br><em>with a question.</em></h1>
         <p class="welcome-subtitle">A quieter space to think, create, learn and get things done.</p>
@@ -75,6 +75,6 @@
 <script src="https://cdnjs.cloudflare.com/ajax/libs/mammoth/1.8.0/mammoth.browser.min.js" defer></script>
 <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js" defer></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js" defer></script>
-<script src="./assets/js/app.js?v=20261227-5" defer></script>
+<script src="./assets/js/app.js?v=20261227-6" defer></script>
 </body>
 </html>
