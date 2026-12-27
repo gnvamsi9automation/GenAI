@@ -10,6 +10,8 @@
   let activeId = chats[0]?.id || null;
   let busy = false;
   let toastTimer;
+  let queuedAttachments = [];
+  let abortController = null;
 
   function loadChats() {
     try {
@@ -19,7 +21,7 @@
     } catch { return []; }
   }
   function persist() {
-    try { localStorage.setItem(STORAGE_KEY, JSON.stringify(chats)); }
+    try { localStorage.setItem(STORAGE_KEY, JSON.stringify(chats, (key, value) => key === "imageData" ? undefined : value)); }
     catch { showToast("Browser storage is full. Export and remove older chats."); }
   }
   function id() { return Date.now().toString(36) + Math.random().toString(36).slice(2, 8); }
@@ -73,6 +75,7 @@
     bubble.className = "message-content " + (user ? "user-bubble" : "assistant-bubble");
     bubble.innerHTML = safeMarkdown(message.content || "");
     body.append(meta, bubble);
+    if (message.files?.length) { const files=document.createElement("div"); files.className="message-files"; message.files.forEach(name=>{const tag=document.createElement("span");tag.className="message-file";tag.textContent="▤ "+name;files.appendChild(tag)});body.appendChild(files); }
     const actions = document.createElement("div");
     actions.className = "message-actions";
     actions.innerHTML = '<button type="button" data-copy-message="' + index + '" title="Copy message">▢ <span>Copy</span></button>';
@@ -120,26 +123,26 @@
   function settings() {
     return {url:sessionStorage.getItem("genai_worker_url") || "", password:sessionStorage.getItem("genai_app_password") || ""};
   }
-  async function callWorker(path, body) {
+  async function callWorker(path, body, signal) {
     const cfg = settings();
     if (!cfg.url || !cfg.password) throw new Error("Open Settings & connection and enter your Worker URL and workspace password.");
     const response = await fetch(cfg.url.replace(/\/$/, "") + path, {
       method: body ? "POST" : "GET",
       headers: {"Content-Type":"application/json", "X-App-Password":cfg.password},
-      body: body ? JSON.stringify(body) : undefined
+      body: body ? JSON.stringify(body) : undefined, signal
     });
     const data = await response.json().catch(() => ({error:"The server returned an invalid response."}));
     if (!response.ok) throw new Error(data.error || data.message || ("Request failed (" + response.status + ")"));
     return data;
   }
-  async function sendMessage(text, regenerate) {
+  async function sendMessage(text, regenerate, attachments = []) {
     if (busy || !text.trim()) return;
     if (!activeChat()) createChat();
     const chat = activeChat();
     if (regenerate) {
       if (chat.messages.at(-1)?.role === "assistant") chat.messages.pop();
     } else {
-      chat.messages.push({role:"user", content:text.trim(), createdAt:Date.now()});
+      chat.messages.push({role:"user", content:text.trim(), files:attachments.map(a=>a.name), imageData:attachments.filter(a=>a.dataUrl).map(a=>a.dataUrl), createdAt:Date.now()});
       if (chat.title === "New conversation") chat.title = text.trim().replace(/\s+/g, " ").slice(0, 42);
     }
     persist(); render(); busy = true; $("sendBtn").disabled = true;
@@ -147,14 +150,15 @@
     pending.innerHTML = '<div class="thinking-mark">✳</div><div><b>GenAI is thinking</b><div class="thinking-dots"><i></i><i></i><i></i></div></div>';
     messagesEl.appendChild(pending); $("conversation").scrollTop = $("conversation").scrollHeight;
     try {
-      const result = await callWorker("/api/chat", {messages:chat.messages.map(m => ({role:m.role, content:m.content})), temperature:0.7});
+      abortController = new AbortController();
+      const result = await callWorker("/api/chat", {messages:chat.messages.map(m => m.role==="user" && m.imageData?.length ? {role:m.role,content:[{type:"text",text:m.content},...m.imageData.map(url=>({type:"image_url",image_url:{url}}))]} : ({role:m.role,content:m.content})),temperature:0.7},abortController.signal);
       const answer = result.choices?.[0]?.message?.content;
       if (typeof answer !== "string" || !answer.trim()) throw new Error("The model returned an empty response.");
       chat.messages.push({role:"assistant", content:answer, createdAt:Date.now()});
     } catch (error) {
       chat.messages.push({role:"assistant", content:"**I couldn't reach your AI server.**\n\n" + error.message + "\n\nCheck that your Colab runtime, Ollama, FastAPI gateway and Cloudflare tunnel are running.", createdAt:Date.now()});
     } finally {
-      persist(); busy = false; $("sendBtn").disabled = false; render(); input.focus();
+      abortController=null; persist(); busy = false; $("sendBtn").disabled = false; render(); input.focus();
     }
   }
   function download(name, content, type) {
