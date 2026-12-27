@@ -3,7 +3,7 @@
 const $=id=>document.getElementById(id);
 const STORE="genai_chats_v3",OLD="genai_chats_v2",MODE_KEY="sogali_response_mode";
 const root=document.documentElement,input=$("promptInput"),messages=$("messages");
-let chats=readChats(),activeId=chats[0]?.id||null,busy=false,aborter=null,queued=[],toastTimer,webSearchEnabled=false;
+let chats=readChats(),activeId=chats[0]?.id||null,busy=false,aborter=null,queued=[],toastTimer,webSearchEnabled=false,gmailSearchEnabled=false;
 const cfg=()=>({url:sessionStorage.getItem("genai_worker_url")||"",password:sessionStorage.getItem("genai_app_password")||""});
 function readChats(){try{const a=JSON.parse(localStorage.getItem(STORE)||localStorage.getItem(OLD)||"[]");return Array.isArray(a)?a.filter(x=>x&&x.id&&Array.isArray(x.messages)):[]}catch{return[]}}
 function persist(){try{localStorage.setItem(STORE,JSON.stringify(chats,(k,v)=>k==="imageData"?undefined:v))}catch{toast("Storage is full. Export old conversations and remove them to free space.")}}
@@ -79,7 +79,14 @@ async function send(text,files=[],regenerate=false){
    deep:{reasoning_effort:"high",max_tokens:2048,temperature:0.4,label:"Deep thinking"}
   }[mode]||{reasoning_effort:"medium",max_tokens:1024,temperature:0.45,label:"Balanced"};
   // Optional live web search. Search runs through the protected API Worker; keys never enter the browser.
-  let webContext="",webSources=[];
+  let webContext="",webSources=[],gmailContext="";
+  if(gmailSearchEnabled){
+   const query=[...c.messages].reverse().find(m=>m.role==="user")?.content||"";
+   const mailData=await worker("/api/gmail/search?q="+encodeURIComponent(query),null,aborter.signal);
+   const mailRows=mailData.messages||[];
+   if(!mailRows.length)gmailContext="\\n\\nGMAIL SEARCH: No matching emails were returned.";
+   else gmailContext="\\n\\nGMAIL SEARCH RESULTS (metadata and snippets only):\\n"+mailRows.map((m,i)=>"["+(i+1)+"] Subject: "+m.subject+"\\nFrom: "+m.from+"\\nDate: "+m.date+"\\nSnippet: "+m.snippet).join("\\n\\n");
+  }
   if(webSearchEnabled){
    const query=[...c.messages].reverse().find(m=>m.role==="user")?.content||"";
    const searchData=await worker("/api/search",{q:query},aborter.signal);
@@ -120,6 +127,8 @@ function download(name,data,type){const a=document.createElement("a"),url=URL.cr
 function exportChat(c){if(!c)return toast("No conversation selected.");const text="# "+c.title+"\n\n"+c.messages.map(m=>"## "+(m.role==="user"?"You":"Sogali AI")+"\n\n"+m.content).join("\n\n---\n\n");download((c.title||"conversation").replace(/[^a-z0-9-_]/gi,"-")+".md",text,"text/markdown")}
 $("chatForm").addEventListener("submit",e=>{e.preventDefault();if(busy){aborter?.abort();return}const text=input.value.trim();if(!text&&!queued.length)return;const files=queued.splice(0);attachmentTray();const extracted=files.filter(f=>f.extracted).map(f=>"\n\n[Document: "+f.name+"]\n"+f.extracted).join("");const imgs=files.filter(f=>f.dataUrl);const prompt=(text||"Please analyse the attached files.")+extracted+(imgs.length?"\n\nPlease inspect the attached image(s): "+imgs.map(f=>f.name).join(", "):"");input.value="";input.style.height="auto";send(prompt,files)});
 $("attachBtn").addEventListener("click",()=>$("fileInput").click());
+ const gmailSearchBtn=$("gmailSearchBtn");
+ if(gmailSearchBtn){gmailSearchBtn.addEventListener("click",()=>{gmailSearchEnabled=!gmailSearchEnabled;gmailSearchBtn.classList.toggle("active",gmailSearchEnabled);gmailSearchBtn.setAttribute("aria-pressed",String(gmailSearchEnabled));toast(gmailSearchEnabled?"Gmail search enabled for the next messages.":"Gmail search disabled.")})}
  const webBtn=$("webSearchBtn");
  if(webBtn){webBtn.addEventListener("click",()=>{webSearchEnabled=!webSearchEnabled;webBtn.classList.toggle("active",webSearchEnabled);webBtn.setAttribute("aria-pressed",String(webSearchEnabled));toast(webSearchEnabled?"Web search enabled for the next messages.":"Web search disabled.")})}
  const gmailBtn=$("connectGmailBtn");
@@ -140,13 +149,14 @@ messages.addEventListener("click",e=>{
  if(b.dataset.regenerate!==undefined){const last=[...c.messages].reverse().find(m=>m.role==="user");if(last)send(last.content,[],true)}
  if(b.classList.contains("copy-code")){const code=b.closest("pre").querySelector("code").textContent;navigator.clipboard?.writeText(code).then(()=>toast("Code copied."))}
 });
-$("settingsBtn").onclick=()=>{$("workerUrl").value=cfg().url;$("appPassword").value=cfg().password;$("settingsModal").classList.remove("hidden")};
+$("settingsBtn").onclick=async()=>{$("workerUrl").value=cfg().url;$("appPassword").value=cfg().password;$("settingsModal").classList.remove("hidden");try{const s=await worker("/api/integrations/status");const connected=!!s.gmail?.connected;$("gmailConnectionStatus").textContent=connected?"Gmail is connected. Select Gmail in the composer to search your messages.":"Gmail is not connected yet.";gmailBtn.textContent=connected?"Reconnect":"Connect";gmailSearchBtn.disabled=!connected}catch(e){$("gmailConnectionStatus").textContent="Gmail connection status unavailable. Configure the integration routes on your API Worker.";gmailSearchBtn.disabled=true}};
 $("closeSettings").onclick=()=>$("settingsModal").classList.add("hidden");
 $("settingsModal").addEventListener("click",e=>{if(e.target===$("settingsModal"))$("settingsModal").classList.add("hidden")});
 $("saveSettings").onclick=()=>{const url=$("workerUrl").value.trim(),pw=$("appPassword").value;if(!/^https:\/\//i.test(url)||!pw){$("connectionStatus").textContent="Enter a valid HTTPS Worker URL and workspace password.";$("connectionStatus").className="connection-status error";return}sessionStorage.setItem("genai_worker_url",url);sessionStorage.setItem("genai_app_password",pw);$("connectionStatus").textContent="Saved for this browser session.";$("connectionStatus").className="connection-status success";toast("Settings saved.")};
 $("testConnection").onclick=async()=>{const s=$("connectionStatus");s.textContent="Checking connection…";s.className="connection-status";try{const url=$("workerUrl").value.trim(),pw=$("appPassword").value;if(!url||!pw)throw Error("Enter Worker URL and password.");const r=await fetch(url.replace(/\/$/,"")+"/api/models",{headers:{"X-App-Password":pw}});const d=await r.json().catch(()=>({}));if(!r.ok)throw Error(d.error||"Connection failed ("+r.status+")");s.textContent="Connected. Model endpoint responded.";$("modelPill").textContent="Ollama · connected";s.className="connection-status success"}catch(e){s.textContent=e.message;s.className="connection-status error"}};
 $("themeBtn").onclick=()=>{root.classList.toggle("light");localStorage.setItem("genai_theme",root.classList.contains("light")?"light":"dark")};
 if(localStorage.getItem("genai_theme")==="light")root.classList.add("light");
+ if(new URLSearchParams(location.search).get("gmail")==="connected"){toast("Gmail connected. Open Settings to verify the connection.");history.replaceState({},document.title,location.pathname)}
 $("menuBtn").onclick=()=>$("sidebar").classList.add("open");$("sidebarClose").onclick=()=>$("sidebar").classList.remove("open");
 $("clearBtn").onclick=()=>{const c=current();if(c&&confirm("Clear all messages in this conversation?")){c.messages=[];c.title="New conversation";persist();render()}};
 $("exportBtn").onclick=()=>exportChat(current());
