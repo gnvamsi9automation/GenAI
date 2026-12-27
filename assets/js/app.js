@@ -85,7 +85,7 @@ async function send(text,files=[],regenerate=false){
    const searchData=await worker("/api/search",{q:query,country:"IN",search_lang:"en",count:8},aborter.signal);
    const results=searchData.web?.results||searchData.results||searchData.data?.web?.results||[];
    webSources=results.slice(0,8).map(x=>({title:x.title||"Web result",url:x.url||"",description:x.description||x.snippet||""})).filter(x=>/^https?:\/\//i.test(x.url));
-   if(!webSources.length)throw Error("Web search returned no results. Confirm the Brave Search API key is active and the /api/search route is deployed on genai-api.");
+   if(!webSources.length)throw Error("Web search returned no results. Confirm the LangSearch API key is active and the /api/search route is deployed on genai-api.");
    webContext="\n\nLIVE WEB SEARCH RESULTS (use these sources, distinguish facts from inference, and include clickable Markdown links):\n"+webSources.map((x,i)=>"["+(i+1)+"] "+x.title+"\nURL: "+x.url+"\n"+x.description).join("\n\n");
   }
   // Only this conversation's messages are sent. Other chats are never included.
